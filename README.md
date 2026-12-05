@@ -1,0 +1,58 @@
+# Quran & Hadith Portal — Tafheem ul Quran + Jami ul Kamil
+
+An independent portal that answers a visitor's question from **two
+sources together**:
+
+1. **Tafheem-ul-Quran** by Sayyid Abul A'la Maududi, fetched live
+   through the public MCP server of tafheemulquran.net
+   (`https://tafheemulquran.net/mcp`, no authentication).
+2. **Al-Jami' al-Kamil** by Shaykh Ziya-ur-Rahman Azmi — all 16,546
+   ahadith, searched in full, data from the public files of
+   jami-al-kamil.com.
+
+With a free Gemini key set, an AI answer is written from ONLY the
+retrieved passages, under two headings (Qur'an/Tafheem, then Hadith),
+with citations. Without the key — or if the AI call fails — the page
+still shows both sources' passages, so it never returns empty.
+
+The Jami collection can also be browsed on its own tabs: by number
+(single, comma list, or range), by topic (66 books and their
+chapters), and by full-text search, with Urdu machine translation on
+demand for any hadith (labelled as machine translation, saved
+permanently after the first translation when Upstash is configured).
+
+## Environment variables
+
+- `GEMINI_API_KEY` — free key from https://aistudio.google.com/apikey.
+  Switches on the AI-written combined answers.
+- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` — free Upstash
+  database (https://console.upstash.com, no card) for permanent Urdu
+  translation storage. Without them, Urdu uses local files (fine
+  locally; on Vercel the translations are simply not persisted).
+- `MYMEMORY_EMAIL` — optional, raises a fallback translator's quota.
+
+See `.env.example`.
+
+## Run locally
+
+```bash
+npm install
+npm run build
+npm run start
+```
+
+## Deploy (Vercel, free)
+
+Create a new project, set the three environment variables above for
+Production and Preview, framework preset Next.js, root directory at
+the project root. Every answer credits its sources and links back to
+tafheemulquran.net and jami-al-kamil.com on each item.
+
+## Notes on the sources
+
+- Tafheem search is keyword-based; the portal reduces a question to
+  its content words before searching, and falls back gracefully.
+- Only passages the Tafheem server marks as Tafheem-ul-Quran are
+  presented as Maududi's; comparative translations are labelled.
+- The Tafheem endpoint can stall on a cold start; the client retries
+  once with a fresh session before giving up for that request.
