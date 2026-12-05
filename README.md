@@ -15,10 +15,11 @@ retrieved passages, under two headings (Qur'an/Tafheem, then Hadith),
 with citations. Without the key — or if the AI call fails — the page
 still shows both sources' passages, so it never returns empty.
 
-The Jami collection can also be browsed on its own tabs: by number
-(single, comma list, or range), by topic (66 books and their
-chapters), and by full-text search, with Urdu machine translation on
-demand for any hadith (labelled as machine translation, saved
+The page has three tabs: **Ask** (both sources together), **Qur'an**
+(open an ayah by reference such as `2:153-157`, or search Tafheem by
+topic, with Maududi's notes) and **Hadith** (open ahadith by number,
+comma list or range, or browse the 66 books and their chapters). Urdu
+machine translation is available on demand for any hadith (labelled as machine translation, saved
 permanently after the first translation when Upstash is configured).
 
 ## Environment variables
@@ -54,7 +55,7 @@ the hadith files from the source at run time (slower).
   on every build and not committed. If the source is down at build
   time, the build still succeeds and the portal falls back to fetching
   the source at run time.
-- **Streamed answers.** `/api/combined-ask` and `/api/ask` stream NDJSON
+- **Streamed answers.** `/api/combined-ask` streams NDJSON
   events: the passages from both sources first, then the AI answer
   piece by piece, so visitors read results while the answer is written.
 - **Timeouts everywhere.** Every call to Gemini, Tafheem, the
