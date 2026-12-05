@@ -6,3 +6,9 @@ out/
 .vercel
 .env*.local
 /data/
+
+# impeccable working material (screenshots, decision pages)
+/.impeccable/review/
+/.impeccable/mocks/
+/.impeccable/questions/
+/.impeccable/config.local.json

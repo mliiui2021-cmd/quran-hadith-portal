@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T18:26:01Z",
+  "title": "Design System: Quran & Hadith Portal",
+  "extensions": {
+    "colorMeta": {
+      "binding-green": {
+        "role": "primary",
+        "displayName": "Binding Green",
+        "canonical": "#123b2e",
+        "tonalRamp": [
+          "#05120e",
+          "#091e17",
+          "#0d2920",
+          "#103529",
+          "#416258",
+          "#7d938c",
+          "#b8c4c0",
+          "#e7ebea"
+        ]
+      },
+      "binding-deep": {
+        "role": "primary",
+        "displayName": "Binding Deep",
+        "canonical": "#0d2c22",
+        "tonalRamp": [
+          "#040d0a",
+          "#061611",
+          "#091f18",
+          "#0c281f",
+          "#3d564e",
+          "#7a8b85",
+          "#b6c0bd",
+          "#e7eae9"
+        ]
+      },
+      "binding-ink": {
+        "role": "neutral",
+        "displayName": "Binding Ink",
+        "canonical": "#e9e4d2",
+        "tonalRamp": [
+          "#46443f",
+          "#747269",
+          "#a3a093",
+          "#d2cdbd",
+          "#ede9db",
+          "#f3f0e6",
+          "#f8f7f2",
+          "#fdfcfa"
+        ]
+      },
+      "gold-leaf": {
+        "role": "secondary",
+        "displayName": "Gold Leaf",
+        "canonical": "#b08d3c",
+        "tonalRamp": [
+          "#352a12",
+          "#58461e",
+          "#7b632a",
+          "#9e7f36",
+          "#c0a463",
+          "#d4c094",
+          "#e7ddc4",
+          "#f7f4ec"
+        ]
+      },
+      "gold-text": {
+        "role": "secondary",
+        "displayName": "Gold Text",
+        "canonical": "#8a6a22",
+        "tonalRamp": [
+          "#29200a",
+          "#453511",
+          "#614a18",
+          "#7c5f1f",
+          "#a1884e",
+          "#bfad85",
+          "#dcd2bd",
+          "#f3f0e9"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#fafaf7",
+        "tonalRamp": [
+          "#4b4b4a",
+          "#7d7d7c",
+          "#afafad",
+          "#e1e1de",
+          "#fbfbf9",
+          "#fcfcfb",
+          "#fefefd",
+          "#fefefe"
+        ]
+      },
+      "paper-2": {
+        "role": "neutral",
+        "displayName": "Paper Second",
+        "canonical": "#f1f2ec",
+        "tonalRamp": [
+          "#484947",
+          "#787976",
+          "#a9a9a5",
+          "#d9dad4",
+          "#f4f5f0",
+          "#f7f8f5",
+          "#fbfbf9",
+          "#fefefd"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1d1f1c",
+        "tonalRamp": [
+          "#090908",
+          "#0e100e",
+          "#141614",
+          "#1a1c19",
+          "#4a4c49",
+          "#838482",
+          "#bbbcbb",
+          "#e8e9e8"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#4d534d",
+        "tonalRamp": [
+          "#171917",
+          "#262a26",
+          "#363a36",
+          "#454b45",
+          "#717571",
+          "#9da09d",
+          "#cacbca",
+          "#edeeed"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary",
+        "canonical": "#6a706a",
+        "tonalRamp": [
+          "#202220",
+          "#353835",
+          "#4a4e4a",
+          "#5f655f",
+          "#888d88",
+          "#adb0ad",
+          "#d2d4d2",
+          "#f0f1f0"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#d8dbd3",
+        "tonalRamp": [
+          "#41423f",
+          "#6c6e6a",
+          "#979994",
+          "#c2c5be",
+          "#e0e2dc",
+          "#eaebe7",
+          "#f3f4f2",
+          "#fbfbfb"
+        ]
+      },
+      "tafheem-ink": {
+        "role": "tertiary",
+        "displayName": "Tafheem Ink",
+        "canonical": "#1f5a45",
+        "tonalRamp": [
+          "#091b15",
+          "#102d22",
+          "#163f30",
+          "#1c513e",
+          "#4c7b6a",
+          "#84a499",
+          "#bccec7",
+          "#e9eeec"
+        ]
+      },
+      "jami-oxblood": {
+        "role": "tertiary",
+        "displayName": "Jami Oxblood",
+        "canonical": "#6e2a2e",
+        "tonalRamp": [
+          "#210d0e",
+          "#371517",
+          "#4d1d20",
+          "#632629",
+          "#8b5558",
+          "#af8a8c",
+          "#d4bfc0",
+          "#f0eaea"
+        ]
+      },
+      "error": {
+        "role": "error",
+        "displayName": "Error",
+        "canonical": "#9b2c22",
+        "tonalRamp": [
+          "#2f0d0a",
+          "#4e1611",
+          "#6c1f18",
+          "#8c281f",
+          "#af564e",
+          "#c88b85",
+          "#e1c0bd",
+          "#f5eae9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body-en": {
+        "displayName": "English body",
+        "purpose": "Translations, answers, notes."
+      },
+      "quran-ar": {
+        "displayName": "Qur'anic Arabic",
+        "purpose": "Ayah text only."
+      },
+      "hadith-ar": {
+        "displayName": "Hadith Arabic",
+        "purpose": "Hadith matn and chapter titles."
+      },
+      "urdu": {
+        "displayName": "Urdu Nastaliq",
+        "purpose": "Tafheem Urdu, hadith Urdu, Urdu answers."
+      },
+      "title-ur": {
+        "displayName": "Stamped title",
+        "purpose": "Masthead title in gold."
+      },
+      "ui": {
+        "displayName": "Interface",
+        "purpose": "Labels, buttons, running heads."
+      }
+    },
+    "shadows": [
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in srgb, #b08d3c 30%, transparent)",
+        "purpose": "Question field focus."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "All state transitions, 150-250ms."
+      },
+      {
+        "name": "citation-sweep",
+        "value": "1.4s ease-out",
+        "purpose": "Gold rule across a cited passage's running head."
+      },
+      {
+        "name": "arrive",
+        "value": "320ms, 40ms stagger",
+        "purpose": "Passages arriving after a search."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "420px"
+      },
+      {
+        "name": "wide",
+        "value": "700px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action in a field.",
+      "html": "<button class=\"ds-go\">Ask <svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button>",
+      "css": ".ds-go{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 18px;border:0;border-radius:7px;background:#123b2e;color:#e9e4d2;font:600 15px system-ui,sans-serif;cursor:pointer;transition:background-color .18s}.ds-go:hover{background:#0d2c22}.ds-go:focus-visible{outline:2px solid #b08d3c;outline-offset:2px}"
+    },
+    {
+      "name": "Question Field",
+      "kind": "input",
+      "refersTo": "input-question",
+      "description": "Field with the action inside.",
+      "html": "<div class=\"ds-field\"><input placeholder=\"Your question\"><button>Ask</button></div>",
+      "css": ".ds-field{display:flex;border:1.5px solid #b9beb4;border-radius:10px;background:#fafaf7}.ds-field:focus-within{border-color:#123b2e;box-shadow:0 0 0 3px rgba(176,141,60,.3)}.ds-field input{flex:1;border:0;background:transparent;padding:14px;font:17px Literata,Georgia,serif;outline:none;caret-color:#b08d3c}.ds-field button{margin:4px;border:0;border-radius:7px;background:#123b2e;color:#e9e4d2;padding:0 18px;font:600 15px system-ui}"
+    },
+    {
+      "name": "Tab Ribbon",
+      "kind": "nav",
+      "refersTo": "",
+      "description": "Three tabs on the binding with a gold ribbon.",
+      "html": "<nav class=\"ds-ribbon\"><button aria-selected=\"true\">Ask</button><button>Qur'an</button><button>Hadith</button></nav>",
+      "css": ".ds-ribbon{display:grid;grid-template-columns:repeat(3,1fr);background:#123b2e}.ds-ribbon button{position:relative;border:0;background:none;min-height:48px;color:rgba(233,228,210,.72);font:500 15px system-ui}.ds-ribbon button[aria-selected=true]{color:#e9e4d2;font-weight:600}.ds-ribbon button[aria-selected=true]::after{content:'';position:absolute;left:22%;right:22%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#b08d3c}"
+    },
+    {
+      "name": "Example Question",
+      "kind": "chip",
+      "refersTo": "chip-example",
+      "description": "Tap to ask.",
+      "html": "<button class=\"ds-chip\">How should I treat my parents?</button>",
+      "css": ".ds-chip{border:1px solid #d8dbd3;background:#f1f2ec;border-radius:999px;min-height:40px;padding:5px 15px;font:15px Literata,Georgia,serif;color:#1d1f1c;cursor:pointer}.ds-chip:hover{border-color:#b08d3c}"
+    },
+    {
+      "name": "Running Head",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Opens every passage; reference in the source's ink.",
+      "html": "<header class=\"ds-rhead\"><b>31:14</b><span>Surah Luqman</span></header>",
+      "css": ".ds-rhead{display:flex;gap:12px;align-items:baseline;padding-bottom:8px;border-bottom:2px solid #b08d3c;font:14px system-ui;color:#6a706a}.ds-rhead b{font-size:16px;color:#1f5a45}"
+    },
+    {
+      "name": "Note Mark",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Maududi's note number; unfolds the note.",
+      "html": "<p class=\"ds-p\">We enjoined upon man to be dutiful to his parents.<button class=\"ds-nm\">22</button></p>",
+      "css": ".ds-p{font:17px/1.65 Literata,Georgia,serif;color:#1d1f1c}.ds-nm{border:0;background:none;vertical-align:super;font:700 11px system-ui;color:#8a6a22;cursor:pointer}.ds-nm:hover{text-decoration:underline}"
+    },
+    {
+      "name": "Citation",
+      "kind": "chip",
+      "refersTo": "",
+      "description": "Reference in an AI answer; jumps to its passage.",
+      "html": "<a class=\"ds-cite q\" href=\"#\">29:8</a> <a class=\"ds-cite h\" href=\"#\">Hadith 1775</a>",
+      "css": ".ds-cite{display:inline-block;padding:0 5px;border-radius:4px;font:600 13px system-ui;text-decoration:none;border:1px solid transparent}.ds-cite.q{color:#1f5a45;background:rgba(31,90,69,.11)}.ds-cite.h{color:#6e2a2e;background:rgba(110,42,46,.1)}.ds-cite:hover{border-color:currentColor}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Tafheem volume that answers back",
+    "overview": "A printed Tafheem-ul-Quran's binding owns the frame; its apparatus (running heads, note numbers, footnotes) is the interface; the sacred text sits in a calm column on paper.",
+    "keyCharacteristics": [
+      "Bottle-green binding with gold leaf",
+      "One ink per source",
+      "Running heads and unfolding notes",
+      "Arabic, Urdu and English as equals"
+    ],
+    "rules": [
+      {
+        "name": "One ink per source",
+        "body": "Green is the Qur'an and oxblood is the hadith, everywhere.",
+        "section": "colors"
+      },
+      {
+        "name": "Gold is leaf, not paint",
+        "body": "Gold marks the title, the active control and Maududi's notes only.",
+        "section": "colors"
+      },
+      {
+        "name": "Nastaliq needs air",
+        "body": "Urdu never below 1.05rem or line-height 2.2.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Label machine translation and AI answers in plain words",
+      "Set lang and dir on every Arabic and Urdu block",
+      "Keep motion to state, off under reduced motion"
+    ],
+    "donts": [
+      "No cards or shadows around passages",
+      "No gold body text on paper",
+      "No eyebrow labels or decorative pattern borders"
+    ]
+  }
+}

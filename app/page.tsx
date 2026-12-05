@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 interface HadithCard {
   number: number;
@@ -16,6 +16,7 @@ interface HadithCard {
 
 interface BookOpt { number: number; titleEn: string; titleAr: string; }
 interface ChapterOpt { id: string; number: number; titleEn: string; titleAr: string; hadithCount: number; }
+interface Note { note: number; text: string; url: string; }
 
 interface TafheemItem {
   surah: number;
@@ -25,17 +26,20 @@ interface TafheemItem {
   translation: string;
   comparative: boolean;
   url: string;
-  notes: { note: number; text: string; url: string }[];
+  notes: Note[];
   urduText?: string;
-  urduNotes?: { note: number; text: string; url: string }[];
+  urduNotes?: Note[];
 }
 
-// Which languages the result cards show — any combination.
+// Which texts the passages show, in any combination.
 interface LangShow { ar: boolean; en: boolean; ur: boolean; }
 type AnswerLang = "en" | "ur" | "ar";
+type Tab = "ask" | "quran" | "hadith";
 
-// The Ask routes stream NDJSON — one JSON event per line (see
-// lib/stream.ts): the sources first, then the AI answer piece by piece.
+// ───────── Streaming ─────────
+
+// The Ask route streams NDJSON, one JSON event per line (lib/stream.ts):
+// the passages first, then the AI answer piece by piece.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function readEvents(res: Response, onEvent: (e: any) => void): Promise<void> {
   if (!res.body) throw new Error("No response from the server");
@@ -56,9 +60,8 @@ async function readEvents(res: Response, onEvent: (e: any) => void): Promise<voi
   if (buf.trim()) onEvent(JSON.parse(buf));
 }
 
-// Urdu machine translation goes through free translation services
-// that block bursts: with Urdu switched on, a 20-result search would
-// otherwise fire 20 translations at once. Run at most 3 at a time.
+// Urdu machine translation goes through free services that block
+// bursts: run at most 3 at a time.
 let urduActive = 0;
 const urduQueue: (() => void)[] = [];
 async function withUrduSlot<T>(fn: () => Promise<T>): Promise<T> {
@@ -72,45 +75,204 @@ async function withUrduSlot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function TafheemCard({ a, show }: { a: TafheemItem; show: LangShow }) {
+// ───────── Icons (one stroke family) ─────────
+
+function Icon({ d, label }: { d: string; label?: string }) {
   return (
-    <article className="card" id={`q-${a.surah}-${a.ayah}`}>
-      <div className="meta">
-        <span className="num">Quran {a.surah}:{a.ayah}</span>
-        <div className="book">Surah {a.surahName}</div>
-        <div className="chapter">{a.comparative ? "Comparative translation" : "Tafheem-ul-Quran — Maududi"}</div>
-      </div>
-      {show.ar && <p className="arabic" lang="ar">{a.arabic}</p>}
-      {show.en && <p className="english">{a.translation}</p>}
-      {show.en && a.notes.map((n) => (
-        <p className="english" key={n.note} style={{ fontSize: "0.95rem" }}>
-          <b>Maududi's note {n.note}:</b> {n.text}
-        </p>
-      ))}
-      {show.ur && a.urduText && (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden={label ? undefined : true} role={label ? "img" : undefined} aria-label={label}>
+      <path d={d} />
+    </svg>
+  );
+}
+const I = {
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  copy: "M9 9h10v10H9zM5 15V5h10",
+  check: "M5 12.5l4.5 4.5L19 7",
+  share: "M12 3v12M7 8l5-5 5 5M5 14v5h14v-5",
+  out: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
+  spin: "M12 3a9 9 0 1 0 9 9",
+};
+
+function GoButton({ busy, disabled, onClick, label, busyLabel, className = "go" }: {
+  busy: boolean; disabled: boolean; onClick: () => void; label: string; busyLabel: string; className?: string;
+}) {
+  return (
+    <button type="submit" className={className} disabled={disabled} onClick={onClick} aria-busy={busy || undefined}>
+      {busy ? (
         <>
-          <div className="urdu" lang="ur">{a.urduText}</div>
-          {(a.urduNotes ?? []).map((n) => (
-            <div className="urdu" lang="ur" key={n.note} style={{ fontSize: "0.95rem" }}>{n.text}</div>
-          ))}
-          <div className="urdu-note">Tafheem-ul-Quran in Urdu — Maududi's original text, not a machine translation.</div>
+          <span className="spin" style={{ display: "inline-flex" }}><Icon d={I.spin} /></span>
+          <span>{busyLabel}</span>
+        </>
+      ) : (
+        <>
+          <span>{label}</span>
+          <Icon d={I.arrow} />
         </>
       )}
-      {show.ur && !a.urduText && (
-        <div className="urdu-note">Urdu text for this ayah is fetched when you ask with Urdu switched on — ask again to load it.</div>
+    </button>
+  );
+}
+
+// ───────── Copy and share ─────────
+
+function useFlag(ms = 1800): [boolean, () => void] {
+  const [on, setOn] = useState(false);
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null);
+  return [on, () => {
+    setOn(true);
+    if (t.current) clearTimeout(t.current);
+    t.current = setTimeout(() => setOn(false), ms);
+  }];
+}
+
+async function shareLink(path: string, title: string, done: () => void) {
+  const url = `${window.location.origin}${path}`;
+  try {
+    if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+      await navigator.share({ title, url });
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    done();
+  } catch { /* share sheet closed or clipboard unavailable */ }
+}
+
+function Tools({ copyText, sharePath, shareTitle, source, sourceLabel, extra }: {
+  copyText: () => string; sharePath: string; shareTitle: string; source: string; sourceLabel: string; extra?: React.ReactNode;
+}) {
+  const [copied, flagCopied] = useFlag();
+  const [shared, flagShared] = useFlag();
+  return (
+    <div className="tools">
+      {extra}
+      <button className="tool" onClick={async () => {
+        try { await navigator.clipboard.writeText(copyText()); flagCopied(); } catch { /* clipboard unavailable */ }
+      }}>
+        <Icon d={copied ? I.check : I.copy} />{copied ? "Copied" : "Copy"}
+      </button>
+      <button className="tool" onClick={() => shareLink(sharePath, shareTitle, flagShared)}>
+        <Icon d={shared ? I.check : I.share} />{shared ? "Link copied" : "Share"}
+      </button>
+      <a className="tool" href={source} target="_blank" rel="noreferrer">
+        <Icon d={I.out} />{sourceLabel}
+      </a>
+      <span className="visually-hidden" aria-live="polite">{copied ? "Copied" : shared ? "Link copied" : ""}</span>
+    </div>
+  );
+}
+
+// ───────── Marking the question's words in a passage ─────────
+
+const STOP = new Set("what which when where does about with from that this have there their they them said says your into also does should would could whom whose than then were been being will shall upon according quran hadith islam allah prophet".split(" "));
+
+function hitTerms(question: string): RegExp | null {
+  if (!/^[\x00-\x7F’‘“”]*$/.test(question)) return null; // English questions only
+  const stems = Array.from(new Set(
+    question.toLowerCase().split(/[^a-z']+/)
+      .filter((w) => w.length >= 4 && !STOP.has(w))
+      .map((w) => w.replace(/'s$/, "").replace(/(ness|ings?|ed|es|s)$/, ""))
+      .filter((s) => s.length >= 4)
+  ));
+  if (!stems.length) return null;
+  return new RegExp(`\\b(${stems.map((s) => s.replace(/[^a-z]/g, "")).join("|")})[a-z]*`, "gi");
+}
+
+function marked(text: string, re: RegExp | null, key: string): React.ReactNode {
+  if (!re) return text;
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(<mark className="hit" key={`${key}-${m.index}`}>{m[0]}</mark>);
+    last = m.index + m[0].length;
+  }
+  if (last === 0) return text;
+  out.push(text.slice(last));
+  return out;
+}
+
+// ───────── Maududi's note marks ─────────
+
+// "[22]" in a translation is Maududi's note 22. When the note came with
+// the ayah it becomes a button that unfolds it; otherwise a plain mark.
+function NotedText({ text, notes, open, toggle, re, k }: {
+  text: string; notes: Note[]; open: Set<number>; toggle: (n: number) => void; re: RegExp | null; k: string;
+}) {
+  const have = new Set(notes.map((n) => n.note));
+  return (
+    <>
+      {text.split(/\[(\d{1,4})\]/).map((part, i) => {
+        if (i % 2 === 0) return <Fragment key={i}>{marked(part, re, `${k}${i}`)}</Fragment>;
+        const n = Number(part);
+        return have.has(n) ? (
+          <button key={i} className="nm" aria-expanded={open.has(n)} aria-label={`Maududi's note ${n}`} onClick={() => toggle(n)}>{n}</button>
+        ) : (
+          <span key={i} className="nm" aria-hidden="true">{n}</span>
+        );
+      })}
+    </>
+  );
+}
+
+// ───────── Passages ─────────
+
+function QuranPassage({ a, show, re }: { a: TafheemItem; show: LangShow; re: RegExp | null }) {
+  const [openEn, setOpenEn] = useState<Set<number>>(new Set());
+  const [openUr, setOpenUr] = useState<Set<number>>(new Set());
+  const flip = (set: React.Dispatch<React.SetStateAction<Set<number>>>) => (n: number) =>
+    set((prev) => { const s = new Set(prev); if (s.has(n)) s.delete(n); else s.add(n); return s; });
+  const ref = `${a.surah}:${a.ayah}`;
+  const urdu = a.urduText?.replace(/^\s*\d+\.\s*/, "");
+  const enNotes = a.notes.filter((n) => openEn.has(n.note));
+  const urNotes = (a.urduNotes ?? []).filter((n) => openUr.has(n.note));
+
+  return (
+    <article className="passage q" id={`q-${a.surah}-${a.ayah}`} tabIndex={-1} aria-label={`Qur'an ${ref}`}>
+      <header className="rhead">
+        <span className="ref">{ref}</span>
+        {/[\u0600-\u06FF]/.test(a.surahName) ? <span className="where" lang="ar" dir="rtl">سورة {a.surahName.replace(/^سورة\s*/, "")}</span> : <span className="where">Surah {a.surahName}</span>}
+        {a.comparative && <span className="tag">Comparative translation</span>}
+      </header>
+      {show.ar && <p className="ar" lang="ar" dir="rtl">{a.arabic}</p>}
+      {show.en && (
+        <>
+          <p className="en"><NotedText text={a.translation} notes={a.notes} open={openEn} toggle={flip(setOpenEn)} re={re} k="e" /></p>
+          {enNotes.length > 0 && (
+            <div className="notes">
+              {enNotes.map((n) => <p className="note" key={n.note}><b>Note {n.note}</b>{n.text}</p>)}
+            </div>
+          )}
+        </>
       )}
-      <div className="actions">
-        <a href={a.url} target="_blank" rel="noreferrer">Original at tafheemulquran.net ↗</a>
-      </div>
+      {show.ur && urdu && (
+        <>
+          <p className="ur" lang="ur" dir="rtl"><NotedText text={urdu} notes={a.urduNotes ?? []} open={openUr} toggle={flip(setOpenUr)} re={null} k="u" /></p>
+          {urNotes.length > 0 && (
+            <div className="notes" lang="ur" dir="rtl">
+              {urNotes.map((n) => <p className="note ur-note" key={n.note}><b>حاشیہ {n.note}</b>{n.text}</p>)}
+            </div>
+          )}
+          <span className="label">Urdu: Maududi&apos;s original Tafheem-ul-Quran</span>
+        </>
+      )}
+      {show.ur && !urdu && !show.en && !show.ar && <p className="grade">The Urdu text did not load for this ayah. Ask again to retry.</p>}
+      <Tools
+        copyText={() => `Qur'an ${ref}, Surah ${a.surahName} (Tafheem-ul-Quran)\n\n${a.arabic}\n\n${a.translation.replace(/\s*\[\d+\]\s*/g, " ")}${urdu ? `\n\n${urdu.replace(/\s*\[\d+\]\s*/g, " ")}` : ""}\n\n${window.location.origin}/?ref=${ref}`}
+        sharePath={`/?ref=${ref}`}
+        shareTitle={`Qur'an ${ref}`}
+        source={a.url}
+        sourceLabel="tafheemulquran.net"
+      />
     </article>
   );
 }
 
-function Card({ h, show }: { h: HadithCard; show: LangShow }) {
+function HadithPassage({ h, show, re }: { h: HadithCard; show: LangShow; re: RegExp | null }) {
   const [urdu, setUrdu] = useState<string | null>(null);
   const [urduBusy, setUrduBusy] = useState(false);
   const [urduError, setUrduError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   async function loadUrdu() {
     setUrduBusy(true);
@@ -119,112 +281,104 @@ function Card({ h, show }: { h: HadithCard; show: LangShow }) {
       const d = await withUrduSlot(async () => {
         const r = await fetch(`/api/urdu?n=${h.number}`);
         const body = await r.json();
-        if (!r.ok) throw new Error(body.error || "Translation failed");
+        if (!r.ok) throw new Error(body.error || "the translation service did not answer");
         return body;
       });
       setUrdu(d.urdu);
     } catch (e) {
-      setUrduError(e instanceof Error ? e.message : "Translation failed");
+      setUrduError(e instanceof Error ? e.message : "the translation service did not answer");
     } finally {
       setUrduBusy(false);
     }
   }
 
-  // When the Urdu language toggle is on, load this card's Urdu
-  // translation automatically (it is saved permanently after the
+  // With Urdu switched on, translate automatically (saved after the
   // first translation, so later loads are instant).
   useEffect(() => {
     if (show.ur && !urdu && !urduError && !urduBusy) loadUrdu();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show.ur, h.number]);
 
-  async function copyAll() {
-    const text = `Hadith ${h.number} — Al-Jami' al-Kamil\n${h.bookTitleEn} | ${h.chapterTitleEn}\n\n${h.arabic}\n\n${h.english}${urdu ? `\n\n(UR — machine translation)\n${urdu}` : ""}\n\nSource: ${h.sourceUrl}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch { /* clipboard unavailable */ }
-  }
-
-  function share() {
-    const url = `${window.location.origin}/?n=${h.number}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    window.history.replaceState(null, "", `/?n=${h.number}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
+  const chapter = show.en || !show.ar ? h.chapterTitleEn : h.chapterTitleAr;
 
   return (
-    <article className="card" id={`h-${h.number}`}>
-      <div className="meta">
-        <span className="num">Hadith {h.number}</span>
-        <div className="book">{h.bookTitleEn}</div>
-        <div className="ar-line">{h.bookTitleAr}</div>
-        <div className="chapter">{h.chapterTitleEn}</div>
-        <div className="ar-line">{h.chapterTitleAr}</div>
-      </div>
-
-      {show.ar && <p className="arabic" lang="ar">{h.arabic}</p>}
-      {show.en && <p className="english">{h.english}</p>}
-
+    <article className="passage h" id={`h-${h.number}`} tabIndex={-1} aria-label={`Hadith ${h.number}`}>
+      <header className="rhead">
+        <span className="ref">Hadith {h.number}</span>
+        <span className="where">{h.bookTitleEn}</span>
+      </header>
+      {chapter && <p className="chapter" lang={chapter === h.chapterTitleAr ? "ar" : undefined}>{chapter}</p>}
+      {show.ar && <p className="ar" lang="ar" dir="rtl">{h.arabic}</p>}
+      {show.en && <p className="en">{marked(h.english, re, `h${h.number}`)}</p>}
       {urdu && (
         <>
-          <div className="urdu" lang="ur">{urdu}</div>
-          <div className="urdu-note">Machine translation (Urdu) — for understanding only, not a scholarly translation.</div>
+          <p className="ur" lang="ur" dir="rtl">{urdu}</p>
+          <span className="label">Urdu: machine translation, for understanding only</span>
         </>
       )}
-      {show.ur && !urdu && urduBusy && <div className="urdu-note">Urdu translation loading…</div>}
-      {urduError && <div className="urdu-note" style={{ color: "#8c2b2b" }}>Urdu failed: {urduError}</div>}
-
-      <div className="actions">
-        {!urdu && !show.ur && (
-          <button className="urdu-btn" onClick={loadUrdu} disabled={urduBusy}>
-            {urduBusy ? "Translating…" : "اردو ترجمہ — Urdu translation"}
+      {show.ur && !urdu && urduBusy && <p className="grade">Translating into Urdu…</p>}
+      {urduError && <p className="grade" role="status">Urdu translation failed: {urduError}. <button className="tool" style={{ minHeight: 0, padding: 0 }} onClick={loadUrdu}>Try again</button></p>}
+      <Tools
+        copyText={() => `Hadith ${h.number}, Al-Jami' al-Kamil\n${h.bookTitleEn}: ${h.chapterTitleEn}\n\n${h.arabic}\n\n${h.english}${urdu ? `\n\n(Urdu, machine translation)\n${urdu}` : ""}\n\n${h.sourceUrl}`}
+        sharePath={`/?n=${h.number}`}
+        shareTitle={`Hadith ${h.number}`}
+        source={h.sourceUrl}
+        sourceLabel="jami-al-kamil.com"
+        extra={!urdu && !show.ur ? (
+          <button className="tool ur-btn" lang="ur" onClick={loadUrdu} disabled={urduBusy}>
+            {urduBusy ? "ترجمہ ہو رہا ہے…" : "اردو ترجمہ"}
           </button>
-        )}
-        <button onClick={copyAll}>{copied ? "Copied ✓" : "Copy"}</button>
-        <button onClick={share}>Share link</button>
-        <a href={h.sourceUrl} target="_blank" rel="noreferrer">Original at jami-al-kamil.com ↗</a>
-      </div>
+        ) : undefined}
+      />
     </article>
   );
 }
 
+function Skeletons({ n = 3 }: { n?: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div className="skeleton" key={i}><i /><i /><i /><i /><i /></div>
+      ))}
+    </div>
+  );
+}
 
-// Citations in AI answers — [Quran 2:153], [Quran 29:8, 31:14],
-// [Hadith 4201], [Hadith 12, 34], even [Quran 2:153; Hadith 12] — become
-// links that jump to the cited card below the answer. A cited hadith
-// that is not on the page links to its page at jami-al-kamil.com.
+// ───────── The AI answer ─────────
+
+// Citations: [Quran 2:153], [Quran 29:8, 31:14], [Hadith 4201],
+// [Quran 2:153; Hadith 12] become links to their passage. A hadith not
+// on the page links to jami-al-kamil.com.
 const CITE_RE = /\[((?:Quran|Qur'an|Qur’an|Hadith)[^\]]*)\]/g;
+
+function flash(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove("flash");
+  void el.offsetWidth; // restart the sweep
+  el.classList.add("flash");
+  el.focus({ preventScroll: true });
+}
 
 function renderCitation(body: string, onPage: Set<string>, key: string) {
   const out: React.ReactNode[] = [];
   let kind: "q" | "h" | null = null;
-  body.split(/([,;]\s*)/).forEach((part, i) => {
-    if (/^[,;]\s*$/.test(part)) {
-      out.push(part);
-      return;
-    }
+  body.split(/[,;]\s*/).forEach((part, i) => {
     if (/^\s*(?:Quran|Qur'an|Qur’an)/i.test(part)) kind = "q";
     else if (/^\s*Hadith/i.test(part)) kind = "h";
     const ref = kind === "q" ? part.match(/(\d{1,3}):(\d{1,3})/) : kind === "h" ? part.match(/(\d{1,5})/) : null;
-    if (!ref) {
-      out.push(part);
-      return;
-    }
+    if (!ref || !kind) return;
+    const label = kind === "q" ? `${ref[1]}:${ref[2]}` : `Hadith ${ref[1]}`;
     const id = kind === "q" ? `q-${ref[1]}-${ref[2]}` : `h-${ref[1]}`;
     if (onPage.has(id)) {
-      out.push(<a key={`${key}-${i}`} href={`#${id}`} className="cite">{part}</a>);
+      out.push(<a key={`${key}-${i}`} href={`#${id}`} className={`cite ${kind}`} onClick={() => flash(id)}>{label}</a>);
     } else if (kind === "h") {
-      out.push(
-        <a key={`${key}-${i}`} href={`https://jami-al-kamil.com/hadith/${ref[1]}`} target="_blank" rel="noreferrer" className="cite">{part}</a>
-      );
+      out.push(<a key={`${key}-${i}`} href={`https://jami-al-kamil.com/hadith/${ref[1]}`} target="_blank" rel="noreferrer" className="cite h">{label}</a>);
     } else {
-      out.push(part);
+      out.push(<span key={`${key}-${i}`} className="cite">{label}</span>);
     }
   });
-  return <span key={key} className="cite-group">[{out}]</span>;
+  return <Fragment key={key}>{out}</Fragment>;
 }
 
 function renderCitations(text: string, onPage: Set<string>, keyBase: string) {
@@ -242,37 +396,49 @@ function renderCitations(text: string, onPage: Set<string>, keyBase: string) {
 }
 
 function renderInline(text: string, keyBase: string, onPage: Set<string>) {
-  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
-  return parts.map((p, i) => {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((p, i) => {
     const k = `${keyBase}-${i}`;
     if (p.startsWith("**") && p.endsWith("**") && p.length > 4) return <b key={k}>{renderCitations(p.slice(2, -2), onPage, k)}</b>;
     if (p.startsWith("*") && p.endsWith("*") && p.length > 2) return <i key={k}>{renderCitations(p.slice(1, -1), onPage, k)}</i>;
-    return <span key={k}>{renderCitations(p, onPage, k)}</span>;
+    return <Fragment key={k}>{renderCitations(p, onPage, k)}</Fragment>;
   });
 }
 
-// AI answers arrive with light Markdown (### headings, **bold**, *italic*).
-// Render it properly instead of showing the raw symbols.
+// The answer arrives as light Markdown: headings, bullets, bold.
 function AnswerText({ text, onPage }: { text: string; onPage: Set<string> }) {
-  return (
-    <>
-      {text.split("\n").map((raw, i) => {
-        const line = raw.trim();
-        if (!line) return null;
-        const h = line.match(/^#{1,4}\s+(.*)$/);
-        if (h) return <div key={i} className="answer-title" style={{ marginTop: i ? 12 : 0 }}>{renderInline(h[1], `h${i}`, onPage)}</div>;
-        const b = line.match(/^[-*\u2022]\s+(.*)$/);
-        if (b) return <div key={i} style={{ paddingInlineStart: 16 }}>\u2022 {renderInline(b[1], `b${i}`, onPage)}</div>;
-        return <div key={i}>{renderInline(line, `p${i}`, onPage)}</div>;
-      })}
-    </>
-  );
+  const blocks: React.ReactNode[] = [];
+  let bullets: React.ReactNode[] = [];
+  const flush = (i: number) => {
+    if (bullets.length) blocks.push(<ul key={`u${i}`}>{bullets}</ul>);
+    bullets = [];
+  };
+  text.split("\n").forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line) return flush(i);
+    const h = line.match(/^#{1,4}\s+(.*)$/) ?? line.match(/^\*\*([^*]+)\*\*:?$/);
+    const b = line.match(/^[-*•]\s+(.*)$/);
+    if (b) { bullets.push(<li key={i}>{renderInline(b[1], `b${i}`, onPage)}</li>); return; }
+    flush(i);
+    if (h) blocks.push(<h3 key={i}>{renderInline(h[1], `h${i}`, onPage)}</h3>);
+    else blocks.push(<p key={i}>{renderInline(line, `p${i}`, onPage)}</p>);
+  });
+  flush(-1);
+  return <>{blocks}</>;
 }
 
+// ───────── The page ─────────
+
+const EXAMPLES: { q: string; lang?: string }[] = [
+  { q: "How should I treat my parents?" },
+  { q: "صبر کے بارے میں کیا حکم ہے؟", lang: "ur" },
+  { q: "jhoot bolna kaisa hai?" },
+  { q: "Rights of neighbours" },
+];
+
+const REF_RE = /^\s*\d{1,3}\s*[:.]\s*\d{1,3}(\s*-\s*\d{1,3})?\s*$/;
+
 export default function Home() {
-  // Language choices, set once at the top and applied everywhere:
-  // which texts the cards show (any combination) and the language the
-  // AI answer is written in. Remembered in the browser.
+  // Language choices, applied everywhere and remembered.
   const [show, setShow] = useState<LangShow>({ ar: true, en: true, ur: false });
   const [answerLang, setAnswerLang] = useState<AnswerLang>("en");
 
@@ -281,258 +447,194 @@ export default function Home() {
       const raw = window.localStorage.getItem("qhp-langs");
       if (!raw) return;
       const p = JSON.parse(raw) as { show?: Partial<LangShow>; answerLang?: string };
-      if (p.show && (p.show.ar || p.show.en || p.show.ur)) {
-        setShow({ ar: !!p.show.ar, en: !!p.show.en, ur: !!p.show.ur });
-      }
-      if (p.answerLang === "ur" || p.answerLang === "ar" || p.answerLang === "en") {
-        setAnswerLang(p.answerLang);
-      }
+      if (p.show && (p.show.ar || p.show.en || p.show.ur)) setShow({ ar: !!p.show.ar, en: !!p.show.en, ur: !!p.show.ur });
+      if (p.answerLang === "ur" || p.answerLang === "ar" || p.answerLang === "en") setAnswerLang(p.answerLang);
     } catch { /* keep defaults */ }
   }, []);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem("qhp-langs", JSON.stringify({ show, answerLang }));
-    } catch { /* storage unavailable */ }
+    try { window.localStorage.setItem("qhp-langs", JSON.stringify({ show, answerLang })); } catch { /* storage unavailable */ }
   }, [show, answerLang]);
 
   function toggleLang(k: keyof LangShow) {
     setShow((prev) => {
       const next = { ...prev, [k]: !prev[k] };
-      return next.ar || next.en || next.ur ? next : prev; // keep at least one language on
+      return next.ar || next.en || next.ur ? next : prev; // at least one stays on
     });
   }
 
-  const [mode, setMode] = useState<"combined" | "tafheem" | "number" | "topic" | "ask">("combined");
-  const [input, setInput] = useState("");
-  const [results, setResults] = useState<HadithCard[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [sBusy, setSBusy] = useState<"" | "search" | "ask">("");
-  const [tfBusy, setTfBusy] = useState<"" | "search" | "ref">("");
+  const [tab, setTab] = useState<Tab>("ask");
   const [error, setError] = useState<string | null>(null);
 
-  const [query, setQuery] = useState("");
-  const [answer, setAnswer] = useState<string | null>(null);
-  const [answerNote, setAnswerNote] = useState<string | null>(null);
-  const [matchTotal, setMatchTotal] = useState<number | null>(null);
-
-  const [cQuestion, setCQuestion] = useState("");
-  const [cAnswer, setCAnswer] = useState<string | null>(null);
-  const [cNote, setCNote] = useState<string | null>(null);
-  const [cTafheem, setCTafheem] = useState<TafheemItem[]>([]);
-  const [cHadiths, setCHadiths] = useState<HadithCard[]>([]);
-  // True while the AI answer is still being written (the sources are
-  // already on screen by then).
-  const [cWriting, setCWriting] = useState(false);
+  // Ask
+  const [question, setQuestion] = useState("");
+  const [asked, setAsked] = useState(""); // the question the results belong to
+  const [searching, setSearching] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [quran, setQuran] = useState<TafheemItem[]>([]);
+  const [hadiths, setHadiths] = useState<HadithCard[]>([]);
+  const [hasRun, setHasRun] = useState(false);
 
-  // Cards on the page that answer citations can link to.
-  const cOnPage = new Set<string>([
-    ...cTafheem.map((a) => `q-${a.surah}-${a.ayah}`),
-    ...cHadiths.map((h) => `h-${h.number}`),
-  ]);
-
-  const [tfQuery, setTfQuery] = useState("");
-  const [tfRef, setTfRef] = useState("");
+  // Qur'an tab
+  const [tfInput, setTfInput] = useState("");
+  const [tfBusy, setTfBusy] = useState(false);
   const [tfItems, setTfItems] = useState<TafheemItem[]>([]);
   const [tfNote, setTfNote] = useState<string | null>(null);
+  const [tfTerms, setTfTerms] = useState("");
 
-  function switchMode(m: "combined" | "tafheem" | "number" | "topic" | "ask") {
-    if (m === mode) return;
-    setMode(m);
-    setError(null);
-    setAnswer(null);
-    setAnswerNote(null);
-    setMatchTotal(null);
-    // The Jami tabs share one result list: clear it so one tab's
-    // results never appear under another.
-    setResults([]);
-  }
-
-  async function doCombinedAsk() {
-    if (cQuestion.trim().length < 4) return;
-    setBusy(true);
-    setCWriting(false);
-    setError(null);
-    setCAnswer(null);
-    setCNote(null);
-    setCTafheem([]);
-    setCHadiths([]);
-    try {
-      const r = await fetch("/api/combined-ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: cQuestion.trim(), answerLang, urdu: show.ur }),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        throw new Error(d.error || "Ask failed");
-      }
-      const notes: string[] = [];
-      await readEvents(r, (e) => {
-        if (e.type === "sources") {
-          setCTafheem(e.tafheem ?? []);
-          setCHadiths(e.hadiths ?? []);
-          if (e.note) notes.push(e.note);
-          setCNote(notes.join(" ") || null);
-          setBusy(false);
-          setCWriting(!!e.aiComing);
-        } else if (e.type === "urdu") {
-          const byRef = new Map<string, Partial<TafheemItem>>(
-            (e.items ?? []).map((u: TafheemItem) => [`${u.surah}:${u.ayah}`, u])
-          );
-          setCTafheem((prev) => prev.map((a) => ({ ...a, ...(byRef.get(`${a.surah}:${a.ayah}`) ?? {}) })));
-        } else if (e.type === "answer") {
-          setCAnswer((prev) => (prev ?? "") + e.text);
-        } else if (e.type === "answer-failed") {
-          setCAnswer(null);
-        } else if (e.type === "done") {
-          if (e.note) notes.push(e.note);
-          setCNote(notes.join(" ") || null);
-          setCWriting(false);
-        } else if (e.type === "error") {
-          throw new Error(e.error || "Ask failed");
-        }
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Ask failed");
-    } finally {
-      setBusy(false);
-      setCWriting(false);
-    }
-  }
-
-  async function tfFetch(params: string, which: "search" | "ref") {
-    setTfBusy(which);
-    setError(null);
-    setTfNote(null);
-    setTfItems([]);
-    try {
-      const r = await fetch(`/api/tafheem?${params}&ur=${show.ur ? 1 : 0}`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Tafheem fetch failed");
-      setTfItems(d.items ?? []);
-      if ((d.items ?? []).length === 0) setTfNote("No ayahs matched. Try simpler English words.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Tafheem fetch failed");
-    } finally {
-      setTfBusy("");
-    }
-  }
-
-  function doTfSearch() {
-    if (tfQuery.trim().length >= 2) tfFetch(`q=${encodeURIComponent(tfQuery.trim())}`, "search");
-  }
-
-  function doTfRef() {
-    if (tfRef.trim()) tfFetch(`ref=${encodeURIComponent(tfRef.trim())}`, "ref");
-  }
-
-  async function doSearch() {
-    if (query.trim().length < 2) return;
-    setSBusy("search");
-    setError(null);
-    setAnswer(null);
-    setAnswerNote(null);
-    setMatchTotal(null);
-    try {
-      const r = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Search failed");
-      setResults(d.hadiths);
-      setMatchTotal(d.total);
-      if (d.total === 0) setError("No ahadith matched those words. Try simpler words.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Search failed");
-    } finally {
-      setSBusy("");
-    }
-  }
-
-  async function doAsk() {
-    if (query.trim().length < 4) return;
-    setSBusy("ask");
-    setWriting(false);
-    setError(null);
-    setAnswer(null);
-    setAnswerNote(null);
-    setMatchTotal(null);
-    try {
-      const r = await fetch("/api/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: query.trim(), answerLang }),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        throw new Error(d.error || "Ask failed");
-      }
-      await readEvents(r, (e) => {
-        if (e.type === "sources") {
-          setResults(e.hadiths ?? []);
-          setWriting(!!e.aiComing);
-        } else if (e.type === "answer") {
-          setAnswer((prev) => (prev ?? "") + e.text);
-        } else if (e.type === "answer-failed") {
-          setAnswer(null);
-        } else if (e.type === "done") {
-          setAnswerNote(e.note ?? null);
-          setWriting(false);
-        } else if (e.type === "error") {
-          throw new Error(e.error || "Ask failed");
-        }
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Ask failed");
-    } finally {
-      setSBusy("");
-      setWriting(false);
-    }
-  }
-
-  const jOnPage = new Set<string>(results.map((h) => `h-${h.number}`));
-
+  // Hadith tab
+  const [hdView, setHdView] = useState<"number" | "book">("number");
+  const [numInput, setNumInput] = useState("");
+  const [hdBusy, setHdBusy] = useState(false);
+  const [hdItems, setHdItems] = useState<HadithCard[]>([]);
   const [books, setBooks] = useState<BookOpt[]>([]);
   const [bookSel, setBookSel] = useState<number>(1);
   const [chapters, setChapters] = useState<ChapterOpt[]>([]);
   const [chapterSel, setChapterSel] = useState<string>("");
 
-  const fetchNumbers = useCallback(async (nums: string) => {
-    setBusy(true);
+  const onPage = new Set<string>([
+    ...quran.map((a) => `q-${a.surah}-${a.ayah}`),
+    ...hadiths.map((h) => `h-${h.number}`),
+  ]);
+
+  function setUrl(params: string) {
+    window.history.replaceState(null, "", params ? `/?${params}` : "/");
+  }
+
+  function openTab(t: Tab) {
+    setTab(t);
     setError(null);
+  }
+
+  const ask = useCallback(async (q: string) => {
+    const text = q.trim();
+    if (text.length < 4) return;
+    setTab("ask");
+    setQuestion(text);
+    setAsked(text);
+    setHasRun(true);
+    setSearching(true);
+    setWriting(false);
+    setError(null);
+    setAnswer(null);
+    setNote(null);
+    setQuran([]);
+    setHadiths([]);
+    setUrl(`q=${encodeURIComponent(text)}`);
+    try {
+      const r = await fetch("/api/combined-ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: text, answerLang, urdu: show.ur }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || "The search could not be completed");
+      }
+      const notes: string[] = [];
+      await readEvents(r, (e) => {
+        if (e.type === "sources") {
+          setQuran(e.tafheem ?? []);
+          setHadiths(e.hadiths ?? []);
+          if (e.note) notes.push(e.note);
+          setNote(notes.join(" ") || null);
+          setSearching(false);
+          setWriting(!!e.aiComing);
+        } else if (e.type === "urdu") {
+          const byRef = new Map<string, Partial<TafheemItem>>((e.items ?? []).map((u: TafheemItem) => [`${u.surah}:${u.ayah}`, u]));
+          setQuran((prev) => prev.map((a) => ({ ...a, ...(byRef.get(`${a.surah}:${a.ayah}`) ?? {}) })));
+        } else if (e.type === "answer") {
+          setAnswer((prev) => (prev ?? "") + e.text);
+        } else if (e.type === "answer-failed") {
+          setAnswer(null);
+        } else if (e.type === "done") {
+          if (e.note) notes.push(e.note);
+          setNote(notes.join(" ") || null);
+          setWriting(false);
+        } else if (e.type === "error") {
+          throw new Error(e.error || "The search could not be completed");
+        }
+      });
+    } catch (e) {
+      setError(`${e instanceof Error ? e.message : "The search could not be completed"}. Check your connection and ask again.`);
+    } finally {
+      setSearching(false);
+      setWriting(false);
+    }
+  }, [answerLang, show.ur]);
+
+  const openQuran = useCallback(async (raw: string) => {
+    const text = raw.trim();
+    if (text.length < 2) return;
+    const isRef = REF_RE.test(text);
+    const param = isRef ? `ref=${encodeURIComponent(text.replace(/\s+/g, "").replace(".", ":"))}` : `q=${encodeURIComponent(text)}`;
+    setTab("quran");
+    setTfInput(text);
+    setTfBusy(true);
+    setError(null);
+    setTfNote(null);
+    setTfItems([]);
+    setTfTerms(isRef ? "" : text);
+    setUrl(isRef ? param : "");
+    try {
+      const r = await fetch(`/api/tafheem?${param}&ur=${show.ur ? 1 : 0}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Tafheem-ul-Quran did not answer");
+      setTfItems(d.items ?? []);
+      if ((d.items ?? []).length === 0) setTfNote(isRef ? "No ayah has that reference. Check the surah and ayah numbers." : "No ayahs matched. Try a simpler word, such as patience, prayer or charity.");
+    } catch (e) {
+      setError(`${e instanceof Error ? e.message : "Tafheem-ul-Quran did not answer"}. Try again in a moment.`);
+    } finally {
+      setTfBusy(false);
+    }
+  }, [show.ur]);
+
+  const openNumbers = useCallback(async (nums: string) => {
+    if (!nums.trim()) return;
+    setTab("hadith");
+    setHdView("number");
+    setNumInput(nums);
+    setHdBusy(true);
+    setError(null);
+    setHdItems([]);
+    setUrl(`n=${encodeURIComponent(nums.replace(/\s+/g, ""))}`);
     try {
       const r = await fetch(`/api/hadith?nums=${encodeURIComponent(nums)}`);
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Fetch failed");
-      setResults(d.hadiths);
-      if (d.missing?.length) setError(`Not found: ${d.missing.join(", ")}`);
-      if (d.hadiths.length === 0) setError("No ahadith found for that input.");
+      if (!r.ok) throw new Error(d.error || "The ahadith could not be loaded");
+      setHdItems(d.hadiths);
+      if (d.hadiths.length === 0) setError("No ahadith have those numbers. The collection runs from 1 to 16546.");
+      else if (d.missing?.length) setError(`Not found: ${d.missing.join(", ")}. The collection runs from 1 to 16546.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Fetch failed");
+      setError(e instanceof Error ? e.message : "The ahadith could not be loaded");
     } finally {
-      setBusy(false);
+      setHdBusy(false);
     }
   }, []);
 
-  // Deep link: /?n=25 or /?n=1,25,100-105
+  // Links: /?q=question  /?ref=2:153  /?n=25 or /?n=1,25,100-105
+  const started = useRef(false);
   useEffect(() => {
-    const n = new URLSearchParams(window.location.search).get("n");
-    if (n) {
-      setMode("number");
-      setInput(n);
-      fetchNumbers(n);
-    }
-  }, [fetchNumbers]);
+    if (started.current) return;
+    started.current = true;
+    const p = new URLSearchParams(window.location.search);
+    const n = p.get("n");
+    const ref = p.get("ref");
+    const q = p.get("q");
+    if (n) openNumbers(n);
+    else if (ref) openQuran(ref);
+    else if (q) setTimeout(() => ask(q), 0); // after saved languages load
+  }, [ask, openNumbers, openQuran]);
 
   useEffect(() => {
-    fetch("/api/books")
-      .then((r) => r.json())
-      .then((d) => setBooks(d.books ?? []))
-      .catch(() => {});
-  }, []);
+    if (tab !== "hadith" || hdView !== "book" || books.length) return;
+    fetch("/api/books").then((r) => r.json()).then((d) => setBooks(d.books ?? [])).catch(() => {});
+  }, [tab, hdView, books.length]);
 
   useEffect(() => {
-    if (mode !== "topic") return;
+    if (tab !== "hadith" || hdView !== "book") return;
     setChapters([]);
     setChapterSel("");
     fetch(`/api/book/${bookSel}`)
@@ -542,231 +644,211 @@ export default function Home() {
         if (d.chapters?.length) setChapterSel(d.chapters[0].id);
       })
       .catch(() => {});
-  }, [mode, bookSel]);
+  }, [tab, hdView, bookSel]);
 
   async function loadChapter() {
     if (!chapterSel) return;
-    setBusy(true);
+    setHdBusy(true);
     setError(null);
+    setHdItems([]);
     try {
       const r = await fetch(`/api/chapter?book=${bookSel}&chapterId=${chapterSel}`);
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Fetch failed");
-      setResults(d.hadiths);
-      if (d.hadiths.length === 0) setError("This chapter returned no ahadith.");
+      if (!r.ok) throw new Error(d.error || "The chapter could not be loaded");
+      setHdItems(d.hadiths);
+      if (d.hadiths.length === 0) setError("This chapter has no ahadith to show.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Fetch failed");
+      setError(e instanceof Error ? e.message : "The chapter could not be loaded");
     } finally {
-      setBusy(false);
+      setHdBusy(false);
     }
   }
 
+  const askRe = hitTerms(asked);
+  const tfRe = hitTerms(tfTerms);
+  const rtlAnswer = answerLang !== "en";
+
   return (
-    <div className="wrap">
-      <header className="site">
-        <div className="ar-title">تفہیم القرآن · الجامع الكامل</div>
-        <h1>Quran &amp; Hadith Portal</h1>
-        <p>Ask a question and get an answer from two sources together — Maududi's Tafheem-ul-Quran and the 16,546 ahadith of Al-Jami' al-Kamil by Shaykh Ziya-ur-Rahman Azmi — with every source cited. Tafheem-ul-Quran also has its own tab, and the Jami collection can be browsed by number or topic, with Urdu translation on demand.</p>
-      </header>
-
-      <div className="langbar">
-        <span className="lang-label">Show texts:</span>
-        <button className={show.ar ? "on" : ""} onClick={() => toggleLang("ar")}>العربية Arabic</button>
-        <button className={show.en ? "on" : ""} onClick={() => toggleLang("en")}>English</button>
-        <button className={show.ur ? "on" : ""} onClick={() => toggleLang("ur")}>اردو Urdu</button>
-        <span className="lang-label">Answer in:</span>
-        <select value={answerLang} onChange={(e) => setAnswerLang(e.target.value as AnswerLang)} aria-label="Answer language">
-          <option value="en">English</option>
-          <option value="ur">اردو (Urdu)</option>
-          <option value="ar">العربية (Arabic)</option>
-        </select>
-      </div>
-
-      <div className="tabs">
-        <button className={mode === "combined" ? "active" : ""} onClick={() => switchMode("combined")}>Ask (Quran + Hadith)</button>
-        <button className={mode === "tafheem" ? "active" : ""} onClick={() => switchMode("tafheem")}>Tafheem ul Quran</button>
-        <button className={mode === "number" ? "active" : ""} onClick={() => switchMode("number")}>Jami by Number</button>
-        <button className={mode === "topic" ? "active" : ""} onClick={() => switchMode("topic")}>Jami by Topic</button>
-        <button className={mode === "ask" ? "active" : ""} onClick={() => switchMode("ask")}>Jami Search</button>
-      </div>
-
-      {mode === "combined" ? (
-        <div className="panel">
-          <label htmlFor="cq">Ask a question — answered from Tafheem-ul-Quran and Jami ul Kamil together</label>
-          <input
-            id="cq" type="text" placeholder="e.g. What is said about kindness to parents?"
-            value={cQuestion}
-            onChange={(e) => setCQuestion(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && cQuestion.trim().length >= 4 && doCombinedAsk()}
-          />
-          <div className="hint">Both sources are searched live; the first question can take a little longer.</div>
-          <button className="go" disabled={busy || cWriting || cQuestion.trim().length < 4} onClick={doCombinedAsk}>
-            {busy ? "Searching both sources…" : cWriting ? "Writing the answer…" : "Ask"}
-          </button>
-        </div>
-      ) : mode === "ask" ? (
-        <div className="panel">
-          <label htmlFor="q">Search all 16,546 ahadith, or ask a question</label>
-          <input
-            id="q" type="text" placeholder="e.g. patience  ·  kindness to parents"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && query.trim().length >= 2 && doSearch()}
-          />
-          <div className="hint">Search in English, Urdu, Roman Urdu or Arabic. The first search can take a few seconds while the whole collection loads.</div>
-          <div className="btn-row">
-            <button className="go" disabled={sBusy !== "" || query.trim().length < 2} onClick={doSearch}>
-              {sBusy === "search" ? "Working…" : "Search the ahadith"}
-            </button>
-            <button className="go" disabled={sBusy !== "" || query.trim().length < 4} onClick={doAsk}>
-              {sBusy === "ask" ? (writing ? "Writing the answer…" : "Working…") : "Ask a question (AI)"}
-            </button>
+    <>
+      <header className="binding">
+        <div className="binding-inner">
+          <a className="title" href="/" onClick={(e) => { e.preventDefault(); setUrl(""); openTab("ask"); }}>
+            <span className="title-ur" lang="ur" dir="rtl">قرآن و حدیث</span>
+            <span className="title-en">Quran &amp; Hadith Portal</span>
+          </a>
+          <div className="texts" role="group" aria-label="Texts shown in passages">
+            <button aria-pressed={show.ar} onClick={() => toggleLang("ar")}><span className="ar-label" lang="ar">عربي</span><span className="visually-hidden"> Arabic</span></button>
+            <button aria-pressed={show.en} onClick={() => toggleLang("en")}>English</button>
+            <button aria-pressed={show.ur} onClick={() => toggleLang("ur")}><span className="ur-label" lang="ur">اردو</span><span className="visually-hidden"> Urdu</span></button>
           </div>
         </div>
-      ) : mode === "number" ? (
-        <div className="panel">
-          <label htmlFor="nums">Hadith number(s)</label>
-          <input
-            id="nums" type="text" placeholder="e.g. 1  ·  1, 25, 100  ·  100-105"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && input.trim() && fetchNumbers(input)}
-          />
-          <div className="hint">One number, several numbers with commas, or a range — up to 50 at a time.</div>
-          <button className="go" disabled={busy || !input.trim()} onClick={() => fetchNumbers(input)}>
-            {busy ? "Fetching…" : "Fetch Ahadith"}
-          </button>
-        </div>
-      ) : mode === "tafheem" ? (
-        <div className="panel">
-          <label htmlFor="tfq">Search Tafheem-ul-Quran by topic</label>
-          <input
-            id="tfq" type="text" placeholder="e.g. patience  ·  gratitude  ·  justice"
-            value={tfQuery}
-            onChange={(e) => setTfQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && tfQuery.trim().length >= 2 && doTfSearch()}
-          />
-          <button className="go" disabled={tfBusy !== "" || tfQuery.trim().length < 2} onClick={doTfSearch}>
-            {tfBusy === "search" ? "Searching…" : "Search Tafheem"}
-          </button>
-          <label htmlFor="tfr" style={{ marginTop: "1rem" }}>…or open an ayah directly</label>
-          <input
-            id="tfr" type="text" placeholder="Surah:Ayah — e.g. 2:153  ·  2:153-155"
-            value={tfRef}
-            onChange={(e) => setTfRef(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && tfRef.trim() && doTfRef()}
-          />
-          <button className="go" disabled={tfBusy !== "" || !tfRef.trim()} onClick={doTfRef}>
-            {tfBusy === "ref" ? "Loading…" : "Open Ayah"}
-          </button>
-          <div className="hint">Ayahs are shown with Maududi's translation and his explanatory notes, in the languages switched on above.</div>
-        </div>
-      ) : (
-        <div className="panel">
-          <label htmlFor="book">Book (66 books of the collection)</label>
-          <select id="book" value={bookSel} onChange={(e) => setBookSel(parseInt(e.target.value, 10))}>
-            {books.map((b) => (
-              <option key={b.number} value={b.number}>{b.titleEn}</option>
-            ))}
-          </select>
-          <label htmlFor="chapter">Chapter</label>
-          <select id="chapter" value={chapterSel} onChange={(e) => setChapterSel(e.target.value)}>
-            {chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.titleEn} ({c.hadithCount} ahadith)
-              </option>
-            ))}
-          </select>
-          <button className="go" disabled={busy || !chapterSel} onClick={loadChapter}>
-            {busy ? "Loading…" : "Load Chapter Ahadith"}
-          </button>
-        </div>
-      )}
+      </header>
 
-      {error && <div className="error">{error}</div>}
-      {busy && <div className="loading">Loading…</div>}
-
-      {mode === "combined" && (cAnswer || cWriting) && (
-        <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
-          <div className="answer-title">Answer — from the sources below</div>
-          {cAnswer ? <AnswerText text={cAnswer} onPage={cOnPage} /> : <div className="writing">Reading the passages below and writing the answer…</div>}
-          <div className="urdu-note">AI-written summary of the listed passages only — always verify against the sources themselves.</div>
-        </div>
-      )}
-      {mode === "combined" && cNote && <div className="loading">{cNote}</div>}
-      {mode === "combined" && cTafheem.length > 0 && (
-        <>
-          <h2 className="group-title">From the Qur'an — Tafheem ul Quran</h2>
-          {cTafheem.map((a) => (
-            <TafheemCard key={`${a.surah}-${a.ayah}`} a={a} show={show} />
+      <nav className="ribbon" aria-label="Sections">
+        <div className="ribbon-inner" role="tablist">
+          {([["ask", "Ask"], ["quran", "Qur'an"], ["hadith", "Hadith"]] as [Tab, string][]).map(([t, label]) => (
+            <button key={t} role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`} onClick={() => openTab(t)}>{label}</button>
           ))}
-        </>
-      )}
-      {mode === "combined" && cHadiths.length > 0 && (
-        <>
-          <h2 className="group-title">From the Hadith — Jami ul Kamil</h2>
-          {cHadiths.map((h) => (
-            <Card key={h.number} h={h} show={show} />
-          ))}
-        </>
-      )}
-
-      {mode === "tafheem" && tfNote && <div className="loading">{tfNote}</div>}
-      {mode === "tafheem" && tfItems.map((a) => (
-        <TafheemCard key={`${a.surah}-${a.ayah}`} a={a} show={show} />
-      ))}
-
-      {(mode === "number" || mode === "topic" || mode === "ask") && (answer || writing) && (
-        <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
-          <div className="answer-title">Answer — from the ahadith below</div>
-          {answer ? <AnswerText text={answer} onPage={jOnPage} /> : <div className="writing">Reading the ahadith below and writing the answer…</div>}
-          <div className="urdu-note">AI-written summary of the listed ahadith only — always verify against the ahadith themselves.</div>
         </div>
-      )}
-      {(mode === "number" || mode === "topic" || mode === "ask") && answerNote && <div className="loading">{answerNote}</div>}
-      {(mode === "number" || mode === "topic" || mode === "ask") && matchTotal !== null && matchTotal > 0 && (
-        <div className="loading">{matchTotal} ahadith matched — showing the top {results.length}.</div>
-      )}
+      </nav>
 
-      {(mode === "number" || mode === "topic" || mode === "ask") && results.map((h) => (
-        <Card key={h.number} h={h} show={show} />
-      ))}
+      <main className="page">
+        {/* ───── Ask ───── */}
+        <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" hidden={tab !== "ask"}>
+          <form onSubmit={(e) => { e.preventDefault(); ask(question); }}>
+            <label className="field-label" htmlFor="question">Ask about the Qur&apos;an and Hadith, in English, Urdu or Arabic</label>
+            <div className="field">
+              <input
+                id="question" type="search" enterKeyHint="search" autoComplete="off"
+                placeholder="Your question"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                dir="auto"
+              />
+              <GoButton busy={searching || writing} disabled={searching || writing || question.trim().length < 4} onClick={() => {}} label="Ask" busyLabel={searching ? "Searching" : "Writing"} />
+            </div>
+            <div className="field-row">
+              <div className="segmented">
+                <span id="ans-lang">Answer in</span>
+                <div className="segmented-group" role="group" aria-labelledby="ans-lang">
+                  <button type="button" aria-pressed={answerLang === "en"} onClick={() => setAnswerLang("en")}>English</button>
+                  <button type="button" aria-pressed={answerLang === "ur"} onClick={() => setAnswerLang("ur")}><span className="ur-label" lang="ur">اردو</span></button>
+                  <button type="button" aria-pressed={answerLang === "ar"} onClick={() => setAnswerLang("ar")}><span className="ar-label" lang="ar">العربية</span></button>
+                </div>
+              </div>
+            </div>
+          </form>
 
-      <section className="about">
-        <h2 className="group-title">About this app</h2>
-        <p className="english">
-          <b>Quran &amp; Hadith Portal</b> — a free web app that brings two trusted sources together: <i>Tafheem-ul-Quran</i> by
-          Sayyid Abul A'la Maududi and <i>Al-Jami' al-Kamil</i>, the 16,546 authenticated ahadith collected by Shaykh
-          Ziya-ur-Rahman Azmi. Ask a question and receive an answer drawn from both sources together, with every point
-          cited. You can also search Tafheem by topic or open any ayah together with the explanatory notes of Tafheem-ul-Quran, and browse or search the
-          ahadith by number, book or topic. Everything works in Arabic, English and Urdu, in any combination — and
-          answers can be written in the language you choose. The Urdu of the Qur'an section is the original text of Tafheem-ul-Quran; Urdu for the ahadith is machine translation, clearly labelled. A companion site,{" "}
-          <a href="https://jami-portal.vercel.app" target="_blank" rel="noreferrer">jami-portal.vercel.app</a>, offers
-          the Jami collection on its own.
+          {!hasRun && (
+            <>
+              <div className="examples">
+                <p>Try one of these</p>
+                <ul>
+                  {EXAMPLES.map((x) => (
+                    <li key={x.q}><button type="button" lang={x.lang} dir={x.lang ? "rtl" : undefined} onClick={() => ask(x.q)}>{x.q}</button></li>
+                  ))}
+                </ul>
+              </div>
+              <p className="promise">
+                Answers come only from <i>Tafheem-ul-Quran</i> by Sayyid Abul A&apos;la Maududi and the 16,546 ahadith of <i>Al-Jami&apos; al-Kamil</i>. Every point links to the passage it comes from, shown in full below the answer.
+              </p>
+            </>
+          )}
+
+          {error && tab === "ask" && <p className="error" role="alert">{error}</p>}
+
+          {searching && (
+            <div role="status">
+              <p className="stage">Searching Tafheem-ul-Quran and Al-Jami&apos; al-Kamil…</p>
+              <Skeletons />
+            </div>
+          )}
+
+          {(answer || writing) && (
+            <section className="answer" aria-live="polite" aria-busy={writing}>
+              <div className="answer-head"><strong>Answer</strong><span>from the passages below</span></div>
+              <div className="answer-body" dir={rtlAnswer ? "rtl" : "ltr"} lang={answerLang}>
+                {answer ? (
+                  <div className={writing ? "caret" : undefined}><AnswerText text={answer} onPage={onPage} /></div>
+                ) : (
+                  <p className="writing" dir="ltr" lang="en">Reading the passages and writing the answer…</p>
+                )}
+              </div>
+              <p className="answer-foot">AI summary of the passages below only. Tap a reference to read its passage.</p>
+            </section>
+          )}
+          {note && <p className="notice" role="status">{note}</p>}
+
+          {quran.length > 0 && (
+            <>
+              <h2 className="volume q">Qur&apos;an <small>Tafheem-ul-Quran, Maududi</small></h2>
+              <div className="arrive">{quran.map((a) => <QuranPassage key={`${a.surah}-${a.ayah}`} a={a} show={show} re={askRe} />)}</div>
+            </>
+          )}
+          {hadiths.length > 0 && (
+            <>
+              <h2 className="volume h">Hadith <small>Al-Jami&apos; al-Kamil</small></h2>
+              <div className="arrive">{hadiths.map((h) => <HadithPassage key={h.number} h={h} show={show} re={askRe} />)}</div>
+            </>
+          )}
+        </section>
+
+        {/* ───── Qur'an ───── */}
+        <section id="panel-quran" role="tabpanel" aria-labelledby="tab-quran" hidden={tab !== "quran"}>
+          <form onSubmit={(e) => { e.preventDefault(); openQuran(tfInput); }}>
+            <label className="field-label" htmlFor="tf">Open an ayah, or search Tafheem-ul-Quran by topic</label>
+            <div className="field">
+              <input
+                id="tf" type="search" enterKeyHint="search" autoComplete="off"
+                placeholder="2:153, 2:153-157 or patience"
+                value={tfInput}
+                onChange={(e) => setTfInput(e.target.value)}
+              />
+              <GoButton busy={tfBusy} disabled={tfBusy || tfInput.trim().length < 2} onClick={() => {}} label={REF_RE.test(tfInput) ? "Open" : "Search"} busyLabel="Loading" />
+            </div>
+            <p className="hint">Each ayah comes with Maududi&apos;s translation. Tap a gold note number to read his note.</p>
+          </form>
+          {error && tab === "quran" && <p className="error" role="alert">{error}</p>}
+          {tfBusy && <Skeletons n={2} />}
+          {tfNote && <p className="notice" role="status">{tfNote}</p>}
+          {tfItems.length > 0 && (
+            <div className="arrive" style={{ marginTop: "1rem" }}>{tfItems.map((a) => <QuranPassage key={`${a.surah}-${a.ayah}`} a={a} show={show} re={tfRe} />)}</div>
+          )}
+        </section>
+
+        {/* ───── Hadith ───── */}
+        <section id="panel-hadith" role="tabpanel" aria-labelledby="tab-hadith" hidden={tab !== "hadith"}>
+          <div className="subtabs" role="tablist" aria-label="Open ahadith">
+            <button role="tab" aria-selected={hdView === "number"} onClick={() => { setHdView("number"); setHdItems([]); setError(null); }}>By number</button>
+            <button role="tab" aria-selected={hdView === "book"} onClick={() => { setHdView("book"); setHdItems([]); setError(null); }}>By book and chapter</button>
+          </div>
+
+          {hdView === "number" ? (
+            <form onSubmit={(e) => { e.preventDefault(); openNumbers(numInput); }}>
+              <label className="field-label" htmlFor="nums">Hadith numbers in Al-Jami&apos; al-Kamil</label>
+              <div className="field">
+                <input
+                  id="nums" type="text" inputMode="numeric" enterKeyHint="go" autoComplete="off"
+                  placeholder="1775, or 1, 25, 100, or 100-105"
+                  value={numInput}
+                  onChange={(e) => setNumInput(e.target.value.replace(/[^\d,\s-]/g, ""))}
+                />
+                <GoButton busy={hdBusy} disabled={hdBusy || !numInput.trim()} onClick={() => {}} label="Open" busyLabel="Loading" />
+              </div>
+              <p className="hint">One number, a list with commas, or a range. Up to 50 at a time.</p>
+            </form>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); loadChapter(); }}>
+              <label className="field-label" htmlFor="book">Book</label>
+              <select className="select" id="book" value={bookSel} onChange={(e) => setBookSel(parseInt(e.target.value, 10))}>
+                {books.length === 0 && <option>Loading the 66 books…</option>}
+                {books.map((b) => <option key={b.number} value={b.number}>{b.number}. {b.titleEn}</option>)}
+              </select>
+              <label className="field-label" htmlFor="chapter">Chapter</label>
+              <select className="select" id="chapter" value={chapterSel} onChange={(e) => setChapterSel(e.target.value)} disabled={!chapters.length}>
+                {chapters.length === 0 && <option>Loading chapters…</option>}
+                {chapters.map((c) => <option key={c.id} value={c.id}>{c.titleEn} ({c.hadithCount})</option>)}
+              </select>
+              <GoButton className="go wide-go" busy={hdBusy} disabled={hdBusy || !chapterSel} onClick={() => {}} label="Read this chapter" busyLabel="Loading" />
+            </form>
+          )}
+          {error && tab === "hadith" && <p className="error" role="alert">{error}</p>}
+          {hdBusy && <Skeletons n={2} />}
+          {hdItems.length > 0 && (
+            <div className="arrive" style={{ marginTop: "1rem" }}>{hdItems.map((h) => <HadithPassage key={h.number} h={h} show={show} re={null} />)}</div>
+          )}
+        </section>
+      </main>
+
+      <footer className="credits">
+        <p>
+          Qur&apos;an translation and notes: <i>Tafheem-ul-Quran</i> by Sayyid Abul A&apos;la Maududi, from{" "}
+          <a href="https://tafheemulquran.net" target="_blank" rel="noreferrer">tafheemulquran.net</a>.
+          Ahadith: <i>Al-Jāmiʿ al-Kāmil</i> by Shaykh Ḍiyāʾ al-Raḥmān al-Aʿẓamī, English by Sadman Zarif Talha, from{" "}
+          <a href="https://jami-al-kamil.com" target="_blank" rel="noreferrer">jami-al-kamil.com</a>.
         </p>
-        <div className="urdu" lang="ur">
-          <b>قرآن و حدیث پورٹل</b> — ایک مفت ویب ایپ جو دو معتبر ذرائع کو یکجا کرتی ہے: سید ابوالاعلیٰ مودودیؒ کی <i>تفہیم القرآن</i> اور
-          شیخ ضیاء الرحمن اعظمیؒ کی مرتب کردہ 16,546 صحیح احادیث کا مجموعہ <i>الجامع الکامل</i>۔ سوال پوچھیں اور دونوں ذرائع سے ماخوذ جواب
-          حاصل کریں، ہر بات کے حوالے کے ساتھ۔ آپ تفہیم میں موضوع کے اعتبار سے تلاش بھی کر سکتے ہیں یا تفہیم القرآن کے حواشی کے ساتھ کوئی بھی
-          آیت کھول سکتے ہیں، اور احادیث کو نمبر، کتاب یا موضوع کے اعتبار سے دیکھ اور تلاش کر سکتے ہیں۔ تمام مواد عربی، انگریزی اور اردو
-          میں، کسی بھی امتزاج میں دستیاب ہے — اور جواب آپ کی منتخب زبان میں لکھا جا سکتا ہے۔ قرآن کے حصے کی اردو تفہیم القرآن کا اصل متن ہے؛
-          احادیث کی اردو مشینی ترجمہ ہے، جس کی وضاحت ساتھ درج ہے۔
-        </div>
-        <p className="arabic" lang="ar" style={{ fontSize: "1.05rem" }}>
-          <b>بوابة القرآن والحديث</b> — تطبيق ويب مجاني يجمع بين مصدرين موثوقين: <i>تفهيم القرآن</i> للسيد أبي الأعلى المودودي،
-          و<i>الجامع الكامل</i> الذي يضم 16,546 حديثًا صحيحًا جمعها الشيخ ضياء الرحمن الأعظمي. اطرح سؤالًا واحصل على إجابة مستمدة من
-          المصدرين معًا، مع توثيق كل نقطة بمصدرها. ويمكنك أيضًا البحث في التفهيم بحسب الموضوع أو فتح أي آية مع حواشي تفهيم القرآن التفسيرية، وتصفح
-          الأحاديث والبحث فيها بحسب الرقم أو الكتاب أو الموضوع. كل شيء متاح بالعربية والإنجليزية والأردية، بأي تركيبة تختارها — ويمكن
-          كتابة الإجابات باللغة التي تفضلها. أما أردية قسم القرآن فهي النص الأصلي لتفهيم القرآن؛ وأردية الأحاديث ترجمة آلية موضَّحة بذلك.
-        </p>
-      </section>
-
-      <footer className="site">
-        Quran text and tafseer: <i>Tafheem-ul-Quran</i> by Sayyid Abul A'la Maududi, served via <a href="https://tafheemulquran.net" target="_blank" rel="noreferrer">tafheemulquran.net</a>.
-        <br />Hadith text: <i>Al-Jāmiʿ al-Kāmil fī al-Ḥadīth al-Ṣaḥīḥ al-Shāmil</i> by Shaykh Ḍiyāʾ al-Raḥmān al-Aʿẓamī,
-        served via <a href="https://jami-al-kamil.com" target="_blank" rel="noreferrer">jami-al-kamil.com</a> (English translation: Sadman Zarif Talha).
-        <br />Urdu is machine translation, provided for understanding only.
+        <p>Urdu for ahadith is machine translation. Answers are AI summaries of the passages shown; read the passages themselves.</p>
       </footer>
-    </div>
+    </>
   );
 }

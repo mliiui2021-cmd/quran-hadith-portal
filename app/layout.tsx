@@ -1,23 +1,44 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Literata, Amiri, Amiri_Quran, Noto_Nastaliq_Urdu } from "next/font/google";
 import "./globals.css";
 
+// Self-hosted faces (no third-party font requests at run time).
+// English reads in Literata, a book face made for long reading; the
+// ayahs are set in Amiri Quran, which carries the Qur'anic marks; hadith
+// Arabic in Amiri; Urdu in Nastaliq, as Tafheem-ul-Quran itself is
+// printed. The Arabic-script faces are large files, so they are not
+// preloaded: a phone downloads them only when Arabic or Urdu text is on
+// screen.
+const literata = Literata({ subsets: ["latin", "latin-ext"], variable: "--font-en", display: "swap" });
+const amiri = Amiri({ weight: ["400", "700"], subsets: ["arabic"], variable: "--font-ar", display: "swap", preload: false });
+const amiriQuran = Amiri_Quran({ weight: "400", subsets: ["arabic"], variable: "--font-quran", display: "swap", preload: false });
+const nastaliq = Noto_Nastaliq_Urdu({ subsets: ["arabic"], variable: "--font-ur", display: "swap", preload: false });
+
 export const metadata: Metadata = {
-  title: "Quran & Hadith Portal — Tafheem and Jami ul Kamil",
+  title: "Quran & Hadith Portal",
   description:
-    "Fetch ahadith from Al-Jami' al-Kamil by number or topic, with Urdu translation on demand. Text via jami-al-kamil.com.",
+    "Ask a question and read the answer from Tafheem-ul-Quran and Al-Jami' al-Kamil together, in Arabic, English and Urdu, with every point cited.",
+  openGraph: {
+    title: "Quran & Hadith Portal",
+    description:
+      "Answers from Tafheem-ul-Quran and Al-Jami' al-Kamil together, in Arabic, English and Urdu, with every point cited.",
+    type: "website",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#123b2e" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1813" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Noto+Nastaliq+Urdu:wght@400;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="en" className={`${literata.variable} ${amiri.variable} ${amiriQuran.variable} ${nastaliq.variable}`}>
       <body>{children}</body>
     </html>
   );
