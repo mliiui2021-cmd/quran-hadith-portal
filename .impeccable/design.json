@@ -82,7 +82,7 @@
       "paper": {
         "role": "neutral",
         "displayName": "Paper",
-        "canonical": "#fafaf7",
+        "canonical": "#fdfdfb",
         "tonalRamp": [
           "#4b4b4a",
           "#7d7d7c",
@@ -213,6 +213,21 @@
           "#e1c0bd",
           "#f5eae9"
         ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#eef0ea",
+        "tonalRamp": [
+          "#474845",
+          "#777874",
+          "#a6a8a4",
+          "#d6d8d3",
+          "#f1f3ee",
+          "#f5f6f3",
+          "#f9f9f7",
+          "#fdfdfc"
+        ]
       }
     },
     "typographyMeta": {
@@ -332,6 +347,14 @@
       "description": "Reference in an AI answer; jumps to its passage.",
       "html": "<a class=\"ds-cite q\" href=\"#\">29:8</a> <a class=\"ds-cite h\" href=\"#\">Hadith 1775</a>",
       "css": ".ds-cite{display:inline-block;padding:0 5px;border-radius:4px;font:600 13px system-ui;text-decoration:none;border:1px solid transparent}.ds-cite.q{color:#1f5a45;background:rgba(31,90,69,.11)}.ds-cite.h{color:#6e2a2e;background:rgba(110,42,46,.1)}.ds-cite:hover{border-color:currentColor}"
+    },
+    {
+      "name": "Passage Sheet",
+      "kind": "card",
+      "refersTo": "",
+      "description": "One passage per sheet; reference badge in the source ink.",
+      "html": "<article class=\"ds-sheet\"><header><b>31:14</b> Surah Luqman</header><p>We enjoined upon man to be dutiful to his parents.</p></article>",
+      "css": ".ds-sheet{background:#fdfdfb;border:1px solid #d8dbd3;border-radius:14px;padding:16px;font:17px/1.65 Literata,Georgia,serif;color:#1d1f1c}.ds-sheet header{font:14px system-ui;color:#4d534d;padding-bottom:8px;margin-bottom:12px;border-bottom:1px solid #d8dbd3}.ds-sheet header b{color:#1f5a45;background:rgba(31,90,69,.11);padding:2px 8px;border-radius:6px;margin-right:8px}"
     }
   ],
   "narrative": {

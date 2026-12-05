@@ -91,6 +91,7 @@ const I = {
   share: "M12 3v12M7 8l5-5 5 5M5 14v5h14v-5",
   out: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
   spin: "M12 3a9 9 0 1 0 9 9",
+  book: "M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z",
 };
 
 function GoButton({ busy, disabled, onClick, label, busyLabel, className = "go" }: {
@@ -300,6 +301,11 @@ function HadithPassage({ h, show, re }: { h: HadithCard; show: LangShow; re: Reg
   }, [show.ur, h.number]);
 
   const chapter = show.en || !show.ar ? h.chapterTitleEn : h.chapterTitleAr;
+  // The texts open with their own number ("1775 — ", "١٧٧٥ — "),
+  // already shown in the running head.
+  const lead = /^\s*[\d\u0660-\u0669\u06F0-\u06F9]+\s*[—–-]\s*/;
+  const arabic = h.arabic.replace(lead, "");
+  const english = h.english.replace(lead, "");
 
   return (
     <article className="passage h" id={`h-${h.number}`} tabIndex={-1} aria-label={`Hadith ${h.number}`}>
@@ -308,8 +314,8 @@ function HadithPassage({ h, show, re }: { h: HadithCard; show: LangShow; re: Reg
         <span className="where">{h.bookTitleEn}</span>
       </header>
       {chapter && <p className="chapter" lang={chapter === h.chapterTitleAr ? "ar" : undefined}>{chapter}</p>}
-      {show.ar && <p className="ar" lang="ar" dir="rtl">{h.arabic}</p>}
-      {show.en && <p className="en">{marked(h.english, re, `h${h.number}`)}</p>}
+      {show.ar && <p className="ar" lang="ar" dir="rtl">{arabic}</p>}
+      {show.en && <p className="en">{marked(english, re, `h${h.number}`)}</p>}
       {urdu && (
         <>
           <p className="ur" lang="ur" dir="rtl">{urdu}</p>
@@ -440,6 +446,18 @@ const EXAMPLES: { q: string; lang?: string }[] = [
   { q: "صبر کے بارے میں کیا حکم ہے؟", lang: "ur" },
   { q: "jhoot bolna kaisa hai?" },
   { q: "Rights of neighbours" },
+];
+
+const QURAN_PICKS: [string, string][] = [
+  ["2:255", "Ayat al-Kursi"],
+  ["103:1-3", "Surah Al-Asr"],
+  ["31:13-15", "Luqman's advice"],
+  ["2:153", "Patience and prayer"],
+];
+const HADITH_PICKS: [string, string][] = [
+  ["1775", "The most beloved deeds"],
+  ["1", "The first hadith"],
+  ["100-105", "A range of six"],
 ];
 
 const REF_RE = /^\s*\d{1,3}\s*[:.]\s*\d{1,3}(\s*-\s*\d{1,3})?\s*$/;
@@ -675,6 +693,18 @@ export default function Home() {
   const tfRe = hitTerms(tfTerms);
   const rtlAnswer = answerLang !== "en";
 
+  // Which texts every passage shows; the same control on every tab.
+  const textsControl = (id: string) => (
+    <div className="segmented">
+      <span id={`texts-${id}`}>Show texts</span>
+      <div className="segmented-group" role="group" aria-labelledby={`texts-${id}`}>
+        <button type="button" aria-pressed={show.ar} onClick={() => toggleLang("ar")}><span className="ar-label" lang="ar">عربي</span><span className="visually-hidden"> Arabic</span></button>
+        <button type="button" aria-pressed={show.en} onClick={() => toggleLang("en")}>English</button>
+        <button type="button" aria-pressed={show.ur} onClick={() => toggleLang("ur")}><span className="ur-label" lang="ur">اردو</span><span className="visually-hidden"> Urdu</span></button>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <header className="binding">
@@ -683,11 +713,6 @@ export default function Home() {
             <span className="title-ur" lang="ur" dir="rtl">قرآن و حدیث</span>
             <span className="title-en">Quran &amp; Hadith Portal</span>
           </a>
-          <div className="texts" role="group" aria-label="Texts shown in passages">
-            <button aria-pressed={show.ar} onClick={() => toggleLang("ar")}><span className="ar-label" lang="ar">عربي</span><span className="visually-hidden"> Arabic</span></button>
-            <button aria-pressed={show.en} onClick={() => toggleLang("en")}>English</button>
-            <button aria-pressed={show.ur} onClick={() => toggleLang("ur")}><span className="ur-label" lang="ur">اردو</span><span className="visually-hidden"> Urdu</span></button>
-          </div>
         </div>
       </header>
 
@@ -703,7 +728,7 @@ export default function Home() {
         {/* ───── Ask ───── */}
         <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" hidden={tab !== "ask"}>
           <form onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-            <label className="field-label" htmlFor="question">Ask about the Qur&apos;an and Hadith, in English, Urdu or Arabic</label>
+            <label className="field-label" htmlFor="question">Ask a question in English, Urdu, Roman Urdu or Arabic</label>
             <div className="field">
               <input
                 id="question" type="search" enterKeyHint="search" autoComplete="off"
@@ -714,7 +739,8 @@ export default function Home() {
               />
               <GoButton busy={searching || writing} disabled={searching || writing || question.trim().length < 4} onClick={() => {}} label="Ask" busyLabel={searching ? "Searching" : "Writing"} />
             </div>
-            <div className="field-row">
+            <div className="prefs">
+              {textsControl("ask")}
               <div className="segmented">
                 <span id="ans-lang">Answer in</span>
                 <div className="segmented-group" role="group" aria-labelledby="ans-lang">
@@ -751,9 +777,17 @@ export default function Home() {
             </div>
           )}
 
+          {(quran.length > 0 || hadiths.length > 0) && (
+            <nav className="jump" aria-label="Jump to">
+              {(answer || writing) && <a href="#answer">Answer</a>}
+              {quran.length > 0 && <a className="q" href="#sec-quran">Qur&apos;an <span className="n">{quran.length}</span></a>}
+              {hadiths.length > 0 && <a className="h" href="#sec-hadith">Hadith <span className="n">{hadiths.length}</span></a>}
+            </nav>
+          )}
+
           {(answer || writing) && (
-            <section className="answer" aria-live="polite" aria-busy={writing}>
-              <div className="answer-head"><strong>Answer</strong><span>from the passages below</span></div>
+            <section id="answer" className="answer" aria-live="polite" aria-busy={writing}>
+              <div className="answer-head"><strong><Icon d={I.book} />Answer</strong><span>{writing ? "Writing…" : "from the passages below"}</span></div>
               <div className="answer-body" dir={rtlAnswer ? "rtl" : "ltr"} lang={answerLang}>
                 {answer ? (
                   <div className={writing ? "caret" : undefined}><AnswerText text={answer} onPage={onPage} /></div>
@@ -768,13 +802,13 @@ export default function Home() {
 
           {quran.length > 0 && (
             <>
-              <h2 className="volume q">Qur&apos;an <small>Tafheem-ul-Quran, Maududi</small></h2>
+              <h2 className="volume q" id="sec-quran">From the Qur&apos;an <span className="count">{quran.length} {quran.length === 1 ? "ayah" : "ayahs"}, Tafheem-ul-Quran</span></h2>
               <div className="arrive">{quran.map((a) => <QuranPassage key={`${a.surah}-${a.ayah}`} a={a} show={show} re={askRe} />)}</div>
             </>
           )}
           {hadiths.length > 0 && (
             <>
-              <h2 className="volume h">Hadith <small>Al-Jami&apos; al-Kamil</small></h2>
+              <h2 className="volume h" id="sec-hadith">From the Hadith <span className="count">{hadiths.length} {hadiths.length === 1 ? "hadith" : "ahadith"}, Al-Jami&apos; al-Kamil</span></h2>
               <div className="arrive">{hadiths.map((h) => <HadithPassage key={h.number} h={h} show={show} re={askRe} />)}</div>
             </>
           )}
@@ -787,14 +821,25 @@ export default function Home() {
             <div className="field">
               <input
                 id="tf" type="search" enterKeyHint="search" autoComplete="off"
-                placeholder="2:153, 2:153-157 or patience"
+                placeholder="2:255 or patience"
                 value={tfInput}
                 onChange={(e) => setTfInput(e.target.value)}
               />
               <GoButton busy={tfBusy} disabled={tfBusy || tfInput.trim().length < 2} onClick={() => {}} label={REF_RE.test(tfInput) ? "Open" : "Search"} busyLabel="Loading" />
             </div>
-            <p className="hint">Each ayah comes with Maududi&apos;s translation. Tap a gold note number to read his note.</p>
+            <p className="hint">Each ayah comes with Maududi&apos;s translation. Tap a gold note number to read his note. Up to 5 ayahs at a time.</p>
+            <div className="prefs">{textsControl("quran")}</div>
           </form>
+          {!tfBusy && tfItems.length === 0 && !tfNote && (
+            <div className="quick q">
+              <p>Start with</p>
+              <ul>
+                {QURAN_PICKS.map(([r, label]) => (
+                  <li key={r}><button type="button" onClick={() => openQuran(r)}><b>{r}</b>{label}</button></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {error && tab === "quran" && <p className="error" role="alert">{error}</p>}
           {tfBusy && <Skeletons n={2} />}
           {tfNote && <p className="notice" role="status">{tfNote}</p>}
@@ -823,6 +868,7 @@ export default function Home() {
                 <GoButton busy={hdBusy} disabled={hdBusy || !numInput.trim()} onClick={() => {}} label="Open" busyLabel="Loading" />
               </div>
               <p className="hint">One number, a list with commas, or a range. Up to 50 at a time.</p>
+              <div className="prefs">{textsControl("hadith")}</div>
             </form>
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); loadChapter(); }}>
@@ -837,7 +883,18 @@ export default function Home() {
                 {chapters.map((c) => <option key={c.id} value={c.id}>{c.titleEn} ({c.hadithCount})</option>)}
               </select>
               <GoButton className="go wide-go" busy={hdBusy} disabled={hdBusy || !chapterSel} onClick={() => {}} label="Read this chapter" busyLabel="Loading" />
+              <div className="prefs">{textsControl("hadith-book")}</div>
             </form>
+          )}
+          {hdView === "number" && !hdBusy && hdItems.length === 0 && (
+            <div className="quick h">
+              <p>Start with</p>
+              <ul>
+                {HADITH_PICKS.map(([n, label]) => (
+                  <li key={n}><button type="button" onClick={() => openNumbers(n)}><b>{n}</b>{label}</button></li>
+                ))}
+              </ul>
+            </div>
           )}
           {error && tab === "hadith" && <p className="error" role="alert">{error}</p>}
           {hdBusy && <Skeletons n={2} />}

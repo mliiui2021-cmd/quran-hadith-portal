@@ -7,7 +7,8 @@ colors:
   binding-ink: "#e9e4d2"
   gold-leaf: "#b08d3c"
   gold-text: "#8a6a22"
-  paper: "#fafaf7"
+  ground: "#eef0ea"
+  paper: "#fdfdfb"
   paper-2: "#f1f2ec"
   ink: "#1d1f1c"
   ink-2: "#4d534d"
@@ -47,15 +48,64 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 500
     lineHeight: 1.5
+  ui-sm:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  ui-lg:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 600
+    lineHeight: 1.4
+  heading-sm:
+    fontFamily: "Literata, Georgia, serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.4
+  answer-ur:
+    fontFamily: "Noto Nastaliq Urdu, Amiri, serif"
+    fontSize: "1.125rem"
+    fontWeight: 400
+    lineHeight: 2.35
+  answer-ar:
+    fontFamily: "Amiri, serif"
+    fontSize: "1.25rem"
+    fontWeight: 400
+    lineHeight: 2
+  urdu-wide:
+    fontFamily: "Noto Nastaliq Urdu, Amiri, serif"
+    fontSize: "1.3rem"
+    fontWeight: 400
+    lineHeight: 2.35
+  hadith-ar-wide:
+    fontFamily: "Amiri, serif"
+    fontSize: "1.55rem"
+    fontWeight: 400
+    lineHeight: 2.05
+  quran-ar-wide:
+    fontFamily: "Amiri Quran, Amiri, serif"
+    fontSize: "1.85rem"
+    fontWeight: 400
+    lineHeight: 2.2
+  title-ur-wide:
+    fontFamily: "Noto Nastaliq Urdu, serif"
+    fontSize: "2.1rem"
+    fontWeight: 400
+    lineHeight: 1.9
 rounded:
+  xs: "3px"
   sm: "4px"
+  badge: "6px"
+  tool: "8px"
   md: "10px"
+  sheet: "14px"
   pill: "999px"
 spacing:
   gutter: "16px"
   gutter-wide: "24px"
   passage: "24px"
-  measure: "42rem"
+  measure: "44rem"
 components:
   button-primary:
     backgroundColor: "{colors.binding-green}"
@@ -102,7 +152,7 @@ Mode: Read, with Operate controls (ask, open by reference, browse). The world ow
 - **Tafheem Ink** `#1f5a45` and **Jami Oxblood** `#6e2a2e`: each source keeps one ink, for its section heading, passage reference numbers and citation chips. They never swap.
 
 ### Neutral
-- **Paper** `#fafaf7` ground, **Paper Second** `#f1f2ec` for fields, the answer panel, chips and skeletons. **Ink** `#1d1f1c`, **Ink Secondary** `#4d534d`, **Ink Tertiary** `#6a706a` (labels, 5.0:1), **Rule** `#d8dbd3` hairlines.
+- **Ground** `#eef0ea` between sheets; **Paper** `#fdfdfb` for sheets and fields, **Paper Second** `#f1f2ec` for fields, the answer panel, chips and skeletons. **Ink** `#1d1f1c`, **Ink Secondary** `#4d534d`, **Ink Tertiary** `#6a706a` (labels, 5.0:1), **Rule** `#d8dbd3` hairlines.
 
 ### Named Rules
 - **One ink per source.** Green is the Qur'an, oxblood is the hadith, everywhere.
@@ -125,7 +175,7 @@ English reads in Literata; the ayahs in Amiri Quran (it carries the Qur'anic mar
 
 ## Layout
 
-One centred column, `max-width: 42rem`, gutter 16px (24px from 700px). The ribbon is sticky; passages carry `scroll-margin-top: 4rem` so a citation never lands under it. Passages are separated by hairline rules, not boxes. Phones under 420px stack the title above the text toggles and the answer-language switch below the field. Safe-area insets are respected top and bottom.
+The page ground (`#eef0ea`, night `#0e1512`) holds white sheets: every passage and the answer is its own sheet (14px radius, hairline border, no shadow). One centred column, `max-width: 44rem`, gutter 16px (24px from 700px). The ribbon is sticky; passages carry `scroll-margin-top: 4rem` so a citation never lands under it. Passages are separated by hairline rules, not boxes. Phones under 420px stack the title above the text toggles and the answer-language switch below the field. Safe-area insets are respected top and bottom.
 
 ## Elevation & Depth
 
@@ -148,6 +198,15 @@ One field with the action inside it; the border goes green (gold at night) with 
 
 ### Navigation
 The ribbon: three equal tabs (Ask, Qur'an, Hadith) on the binding; the open tab gets a 3px gold ribbon that scales in. The Hadith tab has an underlined sub-tab pair in oxblood.
+
+### Sheets
+Each passage is a sheet: running head with the reference in a tinted badge (source ink at 10%), the texts, then a tool row under a hairline. The answer sheet has a header band (green at 6%) with a book icon.
+
+### Display preferences
+Labelled segmented controls on every tab: "Show texts" (Arabic, English, Urdu, any mix) and, on Ask, "Answer in". Never unlabelled toggles in the masthead.
+
+### Jump strip
+After an answer, a solid strip stays under the ribbon with pills: Answer, Qur'an n, Hadith n.
 
 ### Running head and note apparatus (signature)
 Each passage opens with a running head: reference in its source ink, surah or book name, then the text. `[n]` markers in a translation become gold superscript buttons; tapping unfolds Maududi's note under a 3rem gold rule. A citation tap sweeps a 2px gold rule across the target's running head (static at 60% under reduced motion).

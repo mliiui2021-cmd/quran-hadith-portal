@@ -10,8 +10,9 @@
   --binding-ink: #e9e4d2; /* text on the binding */
   --gold: #b08d3c;
   --gold-text: #8a6a22; /* gold dark enough for text on paper (4.6:1) */
-  --paper: #fafaf7;
-  --paper-2: #f1f2ec; /* second neutral: fields, skeletons */
+  --ground: #eef0ea; /* the page between sheets */
+  --paper: #fdfdfb; /* sheets: passages, answer, fields */
+  --paper-2: #f1f2ec; /* second neutral: chips, skeletons, hover */
   --ink: #1d1f1c;
   --ink-2: #4d534d; /* secondary text (7.4:1 on paper) */
   --ink-3: #6a706a; /* tertiary, labels (5.0:1) */
@@ -24,9 +25,10 @@
   --error-bg: #f8e9e6;
 
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --measure: 42rem;
+  --measure: 44rem;
   --gutter: 1rem;
   --radius: 10px;
+  --sheet-radius: 14px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   color-scheme: light;
@@ -36,13 +38,14 @@
   /* Night reading: after Isha, a phone in a dark room. The binding
      becomes the ground; paper becomes the text. */
   :root {
-    --binding: #0b1813;
-    --binding-deep: #08120e;
+    --binding: #12291f;
+    --binding-deep: #0b1b14;
     --binding-ink: #e4dfcc;
     --gold: #c9a55a;
     --gold-text: #d2b26a;
-    --paper: #111a16;
-    --paper-2: #18231e;
+    --ground: #0e1512;
+    --paper: #151f1a;
+    --paper-2: #1c2822;
     --ink: #e8e6df;
     --ink-2: #bcbfb6;
     --ink-3: #959a90;
@@ -63,7 +66,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--ground);
   color: var(--ink);
   font-family: var(--font-en), var(--font-ar), Georgia, serif;
   font-size: 1.0625rem;
@@ -116,41 +119,7 @@ button { font: inherit; color: inherit; }
   font-weight: 600;
   letter-spacing: 0.005em;
 }
-.tagline {
-  max-width: var(--measure);
-  margin: 0.35rem auto 0;
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: color-mix(in srgb, var(--binding-ink) 78%, var(--binding));
-}
 
-/* Which texts the passages show: Arabic / English / Urdu, any mix. */
-.texts {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border-radius: 999px;
-  background: var(--binding-deep);
-  flex-shrink: 0;
-}
-.texts button {
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--binding-ink) 86%, var(--binding));
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  min-height: 2.25rem;
-  min-width: 2.75rem;
-  padding: 0 0.7rem;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background-color 180ms var(--ease), color 180ms var(--ease);
-}
-.texts button[aria-pressed="true"] { background: var(--gold); color: var(--binding-deep); font-weight: 600; }
-.texts button:hover:not([aria-pressed="true"]) { color: var(--binding-ink); }
-.texts .ar-label { font-family: var(--font-ar), serif; font-size: 0.95rem; }
-.texts .ur-label { font-family: var(--font-ur), var(--font-ar), serif; font-size: 0.95rem; line-height: 1; }
 
 /* ───────── The ribbon: tabs, sticky ───────── */
 
@@ -266,17 +235,6 @@ button { font: inherit; color: inherit; }
 .go .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.field-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem 1rem;
-  margin-top: 0.75rem;
-  font-family: var(--font-ui);
-  font-size: 0.875rem;
-  color: var(--ink-2);
-}
 
 /* Answer language: a small segmented switch */
 .segmented { display: inline-flex; align-items: center; gap: 0.5rem; }
@@ -299,8 +257,8 @@ button { font: inherit; color: inherit; }
 }
 .segmented-group button[aria-pressed="true"] { background: var(--binding); color: var(--binding-ink); }
 @media (prefers-color-scheme: dark) { .segmented-group button[aria-pressed="true"] { background: var(--gold); color: var(--binding-deep); } }
-.segmented-group .ur-label { font-family: var(--font-ur), var(--font-ar), serif; font-size: 0.92rem; line-height: 1; }
-.segmented-group .ar-label { font-family: var(--font-ar), serif; font-size: 0.95rem; }
+.segmented-group .ur-label { font-family: var(--font-ur), var(--font-ar), serif; font-size: 0.9375rem; line-height: 1; }
+.segmented-group .ar-label { font-family: var(--font-ar), serif; font-size: 0.9375rem; }
 
 /* Example questions: an invitation, not decoration */
 .examples { margin-top: 1.75rem; }
@@ -384,7 +342,7 @@ button { font: inherit; color: inherit; }
   padding-top: 0.6rem;
   border-top: 1px solid var(--rule);
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   color: var(--ink-3);
   direction: ltr;
   text-align: left;
@@ -404,7 +362,7 @@ button { font: inherit; color: inherit; }
   margin: 0 0 0 0.15em;
   border-radius: 4px;
   font-family: var(--font-ui);
-  font-size: 0.78em;
+  font-size: 0.8125em;
   font-weight: 600;
   line-height: 1.5;
   vertical-align: 0.08em;
@@ -509,7 +467,7 @@ span.cite { color: var(--ink-3); }
 .label {
   display: block;
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   color: var(--ink-3);
   direction: ltr;
   text-align: left;
@@ -695,6 +653,166 @@ span.nm { cursor: default; color: var(--ink-3); font-weight: 400; min-width: 0; 
 
 @media (max-width: 420px) {
   .binding-inner { flex-direction: column; align-items: stretch; gap: 0.75rem; }
-  .texts { align-self: flex-start; }
-  .field-row { flex-direction: column; align-items: flex-start; }
 }
+
+
+/* ═════════ Refinement: sheets, labelled controls, wayfinding ═════════ */
+
+/* Masthead: one compact row */
+.binding { padding-bottom: 0.9rem; }
+.binding-inner { align-items: center; }
+
+/* Display preferences, labelled, shared by every tab */
+.prefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1rem;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+.prefs .segmented { flex-wrap: wrap; }
+.segmented-group { background: var(--paper); }
+.segmented-group .ar-label { font-size: 1rem; line-height: 1; }
+
+/* Quick starts on the Qur'an and Hadith tabs */
+.quick { margin-top: 1.25rem; }
+.quick p { font-family: var(--font-ui); font-size: 0.875rem; color: var(--ink-3); margin: 0 0 0.6rem; }
+.quick ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.quick button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 999px;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.95rem;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  transition: border-color 180ms var(--ease);
+}
+.quick button:hover { border-color: var(--gold); }
+.quick button b { font-family: var(--font-ui); font-size: 0.8125rem; font-weight: 700; }
+.quick.q button b { color: var(--quran); }
+.quick.h button b { color: var(--hadith); }
+
+/* Examples sit on sheets now */
+.examples button { background: var(--paper); }
+
+/* Sheets: each passage and the answer is its own leaf */
+.passage {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--sheet-radius);
+  padding: 1rem 1rem 0.4rem;
+  margin: 0 0 0.75rem;
+  scroll-margin-top: 7rem;
+}
+.passage:last-of-type { border-bottom: 1px solid var(--rule); }
+.passage:focus { outline: none; }
+.passage:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.passage.flash { border-color: color-mix(in srgb, var(--gold) 70%, var(--rule)); }
+
+.rhead { margin-bottom: 0.9rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--rule); }
+.rhead .ref {
+  font-size: 0.9375rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+.passage.q .rhead .ref { background: color-mix(in srgb, var(--quran) 11%, transparent); }
+.passage.h .rhead .ref { background: color-mix(in srgb, var(--hadith) 10%, transparent); }
+.rhead .where { font-weight: 500; }
+.chapter { margin: -0.35rem 0 0.9rem; }
+.tools { border-top: 1px solid var(--rule); margin: 0.25rem -1rem 0; padding: 0.15rem 0.4rem; }
+
+/* Section headings with counts */
+.volume { margin: 1.75rem 0 0.75rem; font-size: 1rem; scroll-margin-top: 7rem; }
+.volume .count { font-weight: 400; color: var(--ink-3); font-size: 0.875rem; }
+
+/* The answer sheet */
+.answer {
+  background: var(--paper);
+  border-radius: var(--sheet-radius);
+  padding: 0;
+  overflow: hidden;
+  scroll-margin-top: 7rem;
+}
+.answer-head {
+  align-items: center;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: color-mix(in srgb, var(--binding) 6%, var(--paper));
+  border-bottom: 1px solid var(--rule);
+}
+.answer-head strong { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--binding); }
+@media (prefers-color-scheme: dark) { .answer-head strong { color: var(--gold-text); } }
+.answer-head svg { width: 1.05rem; height: 1.05rem; }
+.answer-body { padding: 1rem 1rem 0.25rem; }
+.answer-foot { margin: 0 1rem; padding: 0.6rem 0 0.8rem; }
+
+/* Wayfinding strip after an answer: jump between the three parts */
+.jump {
+  position: sticky;
+  top: 3rem;
+  z-index: 5;
+  display: flex;
+  gap: 0.4rem;
+  margin: 1.25rem calc(var(--gutter) * -1) 0;
+  padding: 0.5rem var(--gutter);
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.jump a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 160ms var(--ease);
+}
+.jump a:hover { border-color: var(--gold); }
+.jump a .n { font-weight: 700; }
+.jump a.q .n { color: var(--quran); }
+.jump a.h .n { color: var(--hadith); }
+
+/* Skeletons as sheets too */
+.skeleton {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--sheet-radius);
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.promise { border-top: 0; padding: 1rem; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--sheet-radius); }
+.credits { border-top: 1px solid var(--rule); }
+
+@media (min-width: 700px) {
+  .passage { padding: 1.35rem 1.5rem 0.5rem; }
+  .tools { margin: 0.25rem -1.5rem 0; padding: 0.15rem 0.9rem; }
+  .answer-head { padding: 0.85rem 1.5rem; }
+  .answer-body { padding: 1.25rem 1.5rem 0.25rem; }
+  .answer-foot { margin: 0 1.5rem; }
+}
+@media (max-width: 420px) {
+  .binding-inner { flex-direction: row; align-items: center; }
+}
+.volume { display: block; font-size: 1.0625rem; margin: 2rem 0 0.75rem; }
+.volume::after { display: none; }
+.volume .count { display: block; margin-top: 0.1rem; font-size: 0.8125rem; }
+.jump + .answer { margin-top: 1rem; }
