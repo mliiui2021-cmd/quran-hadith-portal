@@ -10,6 +10,13 @@ export async function GET(req: NextRequest) {
   if (!book || !chapterId) {
     return NextResponse.json({ error: "book and chapterId are required" }, { status: 400 });
   }
-  const hadiths = await getChapterHadiths(book, chapterId);
-  return NextResponse.json({ hadiths });
+  if (book < 1 || book > 66) {
+    return NextResponse.json({ error: "Book number must be 1-66" }, { status: 400 });
+  }
+  try {
+    const hadiths = await getChapterHadiths(book, chapterId);
+    return NextResponse.json({ hadiths });
+  } catch {
+    return NextResponse.json({ error: "This chapter could not be loaded just now. Please try again." }, { status: 502 });
+  }
 }

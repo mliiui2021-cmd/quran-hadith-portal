@@ -28,14 +28,20 @@ async function loadCorpus(): Promise<CorpusItem[]> {
       try {
         const books = await getBooks();
         // Load in small batches rather than all 66 files in one burst:
-        // a single burst can stall on the source CDN, and one slow
-        // file must not hold up the whole corpus.
+        // without the bundle, a single burst can stall on the source
+        // CDN. (With the bundle these are local and instant.)
         const perBook: HadithRecord[][] = [];
+        let failed = 0;
         const BATCH = 8;
         for (let i = 0; i < books.length; i += BATCH) {
           const slice = books.slice(i, i + BATCH);
           const part = await Promise.all(
-            slice.map((b) => getBookHadiths(b.book_number).catch(() => [] as HadithRecord[]))
+            slice.map((b) =>
+              getBookHadiths(b.book_number).catch(() => {
+                failed++;
+                return [] as HadithRecord[];
+              })
+            )
           );
           perBook.push(...part);
         }
@@ -49,7 +55,13 @@ async function loadCorpus(): Promise<CorpusItem[]> {
             });
           }
         }
-        corpusCache = items;
+        // Only a COMPLETE collection is kept. If any book failed to
+        // load, this request searches what did load, and the next one
+        // retries the missing books (loaded books stay cached in
+        // lib/source.ts) — a passing outage must not drop a whole book
+        // from search until the server restarts.
+        if (failed === 0) corpusCache = items;
+        else corpusLoading = null;
         return items;
       } catch (e) {
         // Do not cache a failed load — the next request retries.

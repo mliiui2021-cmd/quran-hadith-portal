@@ -7,7 +7,7 @@ import {
   type TafheemAyah,
   type TafheemNote,
 } from "@/lib/tafheem";
-import { questionToEnglish, looksRomanUrdu, romanUrduToEnglish } from "@/lib/translate";
+import { toSearchQuestion } from "@/lib/query";
 import { smartPhrases } from "@/lib/intent";
 
 // The "Tafheem ul Quran" tab: search Maududi's Tafheem by topic, or
@@ -15,6 +15,7 @@ import { smartPhrases } from "@/lib/intent";
 // ayah comes with Maududi's translation and his explanatory notes;
 // with ur=1 the original Urdu Tafheem is attached as well.
 
+export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 interface Item extends TafheemAyah {
@@ -75,41 +76,32 @@ export async function GET(req: NextRequest) {
           { status: 400 }
         );
       }
-      const items: Item[] = [];
-      for (let ayah = from; ayah <= to; ayah++) {
-        const { ayahs, notes } = await getTafheemAyah(surah, ayah, "en");
-        const match = ayahs.find((x) => x.ayah === ayah) ?? ayahs[0];
-        // get_ayahs omits the surah number in its reply (the request
-        // already named it) — set both numbers from the reference.
-        if (match) items.push({ ...match, surah, ayah, notes: notes.slice(0, 2) });
-      }
+      const nums = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+      const loaded = await Promise.all(
+        nums.map(async (ayah) => {
+          const { ayahs, notes } = await getTafheemAyah(surah, ayah, "en");
+          const match = ayahs.find((x) => x.ayah === ayah) ?? ayahs[0];
+          // get_ayahs omits the surah number in its reply (the request
+          // already named it) — set both numbers from the reference.
+          return match ? ({ ...match, surah, ayah, notes: notes.slice(0, 2) } as Item) : null;
+        })
+      );
+      const items = loaded.filter((x): x is Item => x !== null);
       if (items.length === 0) {
         return NextResponse.json(
           { error: "That ayah could not be loaded from Tafheem-ul-Quran." },
           { status: 404 }
         );
       }
-      if (urdu) for (const item of items) await attachUrdu(item);
+      if (urdu) await Promise.all(items.map(attachUrdu));
       return NextResponse.json({ items });
     }
 
     if (q.length >= 2) {
       // Their search is English-keyword based: translate an
       // Urdu/Arabic-script topic first, as the Ask routes do.
-      let searchQ = q;
-      const latinWords = (q.match(/[a-zA-Z]{2,}/g) ?? []).length;
-      if (/[\u0600-\u06FF]/.test(q) && latinWords < 3) {
-        try {
-          const en = (await questionToEnglish(q)).trim();
-          if (en.length >= 3) searchQ = en;
-        } catch {
-          // search with the raw words rather than failing
-        }
-      } else if (looksRomanUrdu(q)) {
-        // Roman Urdu: convert with the dictionary in lib/translate.ts.
-        const en = romanUrduToEnglish(q);
-        if (en) searchQ = en;
-      }
+      // Their search is English-keyword based (see lib/query.ts).
+      const searchQ = (await toSearchQuestion(q)).text;
       let found = await searchTafheemByTopic(searchQ, 10);
       if (found.length === 0) {
         // Smart rescue: analyse the topic's intent and retry with the

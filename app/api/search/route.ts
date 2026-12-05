@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchCards } from "@/lib/search";
-import { questionToEnglish, looksRomanUrdu, romanUrduToEnglish } from "@/lib/translate";
+import { toSearchQuestion } from "@/lib/query";
 import { smartPhrases } from "@/lib/intent";
 import type { HadithCard } from "@/lib/source";
 
@@ -23,22 +23,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Type at least 2 characters to search." }, { status: 400 });
   }
   try {
-    const direct = await searchCards(q, 20);
-    const latinWords = (q.match(/[a-zA-Z]{2,}/g) ?? []).length;
-    const isScript = /[\u0600-\u06FF]/.test(q) && latinWords < 3;
-    const isRoman = !isScript && looksRomanUrdu(q);
-    let en: string | null = null;
-    if (isScript) {
-      try {
-        en = (await questionToEnglish(q)).trim();
-      } catch {
-        // translation failed — the direct results still stand
-      }
-    } else if (isRoman) {
-      // Roman Urdu: convert with the dictionary in lib/translate.ts
-      // (the free translators cannot read Roman Urdu).
-      en = romanUrduToEnglish(q);
-    }
+    // The raw query (Arabic matches the Arabic texts directly) and the
+    // English conversion run side by side.
+    const [direct, sq] = await Promise.all([searchCards(q, 20), toSearchQuestion(q)]);
+    const isScript = sq.kind === "script";
+    const isRoman = sq.kind === "roman";
+    const en = sq.kind !== "english" && !sq.translateFailed && sq.text !== q ? sq.text.trim() : null;
 
     type CardSet = Awaited<ReturnType<typeof searchCards>>;
     const sets: CardSet[] = [];
@@ -56,9 +46,7 @@ export async function GET(req: NextRequest) {
     const bestTotal = Math.max(direct.total, viaEn?.total ?? 0);
     if (((isScript || isRoman) && bestTotal < 50) || bestTotal === 0) {
       const phrases = await smartPhrases(q, en ?? q);
-      for (const phrase of phrases) {
-        sets.push(await searchCards(phrase, 20));
-      }
+      sets.push(...(await Promise.all(phrases.map((phrase) => searchCards(phrase, 20)))));
     }
     if (viaEn) sets.push(viaEn);
     sets.push(direct);

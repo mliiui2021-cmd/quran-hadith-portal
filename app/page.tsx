@@ -34,6 +34,44 @@ interface TafheemItem {
 interface LangShow { ar: boolean; en: boolean; ur: boolean; }
 type AnswerLang = "en" | "ur" | "ar";
 
+// The Ask routes stream NDJSON — one JSON event per line (see
+// lib/stream.ts): the sources first, then the AI answer piece by piece.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function readEvents(res: Response, onEvent: (e: any) => void): Promise<void> {
+  if (!res.body) throw new Error("No response from the server");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf("\n")) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) onEvent(JSON.parse(line));
+    }
+  }
+  if (buf.trim()) onEvent(JSON.parse(buf));
+}
+
+// Urdu machine translation goes through free translation services
+// that block bursts: with Urdu switched on, a 20-result search would
+// otherwise fire 20 translations at once. Run at most 3 at a time.
+let urduActive = 0;
+const urduQueue: (() => void)[] = [];
+async function withUrduSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (urduActive >= 3) await new Promise<void>((resolve) => urduQueue.push(resolve));
+  urduActive++;
+  try {
+    return await fn();
+  } finally {
+    urduActive--;
+    urduQueue.shift()?.();
+  }
+}
+
 function TafheemCard({ a, show }: { a: TafheemItem; show: LangShow }) {
   return (
     <article className="card">
@@ -78,9 +116,12 @@ function Card({ h, show }: { h: HadithCard; show: LangShow }) {
     setUrduBusy(true);
     setUrduError(null);
     try {
-      const r = await fetch(`/api/urdu?n=${h.number}`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Translation failed");
+      const d = await withUrduSlot(async () => {
+        const r = await fetch(`/api/urdu?n=${h.number}`);
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || "Translation failed");
+        return body;
+      });
       setUrdu(d.urdu);
     } catch (e) {
       setUrduError(e instanceof Error ? e.message : "Translation failed");
@@ -230,6 +271,10 @@ export default function Home() {
   const [cNote, setCNote] = useState<string | null>(null);
   const [cTafheem, setCTafheem] = useState<TafheemItem[]>([]);
   const [cHadiths, setCHadiths] = useState<HadithCard[]>([]);
+  // True while the AI answer is still being written (the sources are
+  // already on screen by then).
+  const [cWriting, setCWriting] = useState(false);
+  const [writing, setWriting] = useState(false);
 
   const [tfQuery, setTfQuery] = useState("");
   const [tfRef, setTfRef] = useState("");
@@ -237,16 +282,21 @@ export default function Home() {
   const [tfNote, setTfNote] = useState<string | null>(null);
 
   function switchMode(m: "combined" | "tafheem" | "number" | "topic" | "ask") {
+    if (m === mode) return;
     setMode(m);
     setError(null);
     setAnswer(null);
     setAnswerNote(null);
     setMatchTotal(null);
+    // The Jami tabs share one result list: clear it so one tab's
+    // results never appear under another.
+    setResults([]);
   }
 
   async function doCombinedAsk() {
     if (cQuestion.trim().length < 4) return;
     setBusy(true);
+    setCWriting(false);
     setError(null);
     setCAnswer(null);
     setCNote(null);
@@ -258,16 +308,41 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: cQuestion.trim(), answerLang, urdu: show.ur }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Ask failed");
-      setCAnswer(d.answer ?? null);
-      setCNote(d.note ?? null);
-      setCTafheem(d.tafheem ?? []);
-      setCHadiths(d.hadiths ?? []);
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || "Ask failed");
+      }
+      const notes: string[] = [];
+      await readEvents(r, (e) => {
+        if (e.type === "sources") {
+          setCTafheem(e.tafheem ?? []);
+          setCHadiths(e.hadiths ?? []);
+          if (e.note) notes.push(e.note);
+          setCNote(notes.join(" ") || null);
+          setBusy(false);
+          setCWriting(!!e.aiComing);
+        } else if (e.type === "urdu") {
+          const byRef = new Map<string, Partial<TafheemItem>>(
+            (e.items ?? []).map((u: TafheemItem) => [`${u.surah}:${u.ayah}`, u])
+          );
+          setCTafheem((prev) => prev.map((a) => ({ ...a, ...(byRef.get(`${a.surah}:${a.ayah}`) ?? {}) })));
+        } else if (e.type === "answer") {
+          setCAnswer((prev) => (prev ?? "") + e.text);
+        } else if (e.type === "answer-failed") {
+          setCAnswer(null);
+        } else if (e.type === "done") {
+          if (e.note) notes.push(e.note);
+          setCNote(notes.join(" ") || null);
+          setCWriting(false);
+        } else if (e.type === "error") {
+          throw new Error(e.error || "Ask failed");
+        }
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ask failed");
     } finally {
       setBusy(false);
+      setCWriting(false);
     }
   }
 
@@ -321,6 +396,7 @@ export default function Home() {
   async function doAsk() {
     if (query.trim().length < 4) return;
     setSBusy("ask");
+    setWriting(false);
     setError(null);
     setAnswer(null);
     setAnswerNote(null);
@@ -331,15 +407,30 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: query.trim(), answerLang }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Ask failed");
-      setResults(d.hadiths);
-      setAnswer(d.answer ?? null);
-      setAnswerNote(d.note ?? null);
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || "Ask failed");
+      }
+      await readEvents(r, (e) => {
+        if (e.type === "sources") {
+          setResults(e.hadiths ?? []);
+          setWriting(!!e.aiComing);
+        } else if (e.type === "answer") {
+          setAnswer((prev) => (prev ?? "") + e.text);
+        } else if (e.type === "answer-failed") {
+          setAnswer(null);
+        } else if (e.type === "done") {
+          setAnswerNote(e.note ?? null);
+          setWriting(false);
+        } else if (e.type === "error") {
+          throw new Error(e.error || "Ask failed");
+        }
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ask failed");
     } finally {
       setSBusy("");
+      setWriting(false);
     }
   }
 
@@ -451,8 +542,8 @@ export default function Home() {
             onKeyDown={(e) => e.key === "Enter" && cQuestion.trim().length >= 4 && doCombinedAsk()}
           />
           <div className="hint">Both sources are searched live; the first question can take a little longer.</div>
-          <button className="go" disabled={busy || cQuestion.trim().length < 4} onClick={doCombinedAsk}>
-            {busy ? "Searching both sources…" : "Ask"}
+          <button className="go" disabled={busy || cWriting || cQuestion.trim().length < 4} onClick={doCombinedAsk}>
+            {busy ? "Searching both sources…" : cWriting ? "Writing the answer…" : "Ask"}
           </button>
         </div>
       ) : mode === "ask" ? (
@@ -470,7 +561,7 @@ export default function Home() {
               {sBusy === "search" ? "Working…" : "Search the ahadith"}
             </button>
             <button className="go" disabled={sBusy !== "" || query.trim().length < 4} onClick={doAsk}>
-              {sBusy === "ask" ? "Working…" : "Ask a question (AI)"}
+              {sBusy === "ask" ? (writing ? "Writing the answer…" : "Working…") : "Ask a question (AI)"}
             </button>
           </div>
         </div>
@@ -537,10 +628,10 @@ export default function Home() {
       {error && <div className="error">{error}</div>}
       {busy && <div className="loading">Loading…</div>}
 
-      {mode === "combined" && cAnswer && (
+      {mode === "combined" && (cAnswer || cWriting) && (
         <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
           <div className="answer-title">Answer — from the sources below</div>
-          <AnswerText text={cAnswer} />
+          {cAnswer ? <AnswerText text={cAnswer} /> : <div className="writing">Reading the passages below and writing the answer…</div>}
           <div className="urdu-note">AI-written summary of the listed passages only — always verify against the sources themselves.</div>
         </div>
       )}
@@ -567,10 +658,10 @@ export default function Home() {
         <TafheemCard key={`${a.surah}-${a.ayah}`} a={a} show={show} />
       ))}
 
-      {(mode === "number" || mode === "topic" || mode === "ask") && answer && (
+      {(mode === "number" || mode === "topic" || mode === "ask") && (answer || writing) && (
         <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
           <div className="answer-title">Answer — from the ahadith below</div>
-          <AnswerText text={answer} />
+          {answer ? <AnswerText text={answer} /> : <div className="writing">Reading the ahadith below and writing the answer…</div>}
           <div className="urdu-note">AI-written summary of the listed ahadith only — always verify against the ahadith themselves.</div>
         </div>
       )}

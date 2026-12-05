@@ -8,10 +8,22 @@
 // gets one retry with a fresh session.
 
 const ENDPOINT = "https://tafheemulquran.net/mcp";
-const TIMEOUT_MS = 40_000;
+// Per call. A healthy call answers in about a second; a stalled one
+// is abandoned quickly and retried once on a fresh session, instead of
+// holding the visitor for 40 s.
+const TIMEOUT_MS = 12_000;
 
-let sessionId: string | null = null;
-let initialized = false;
+// One MCP session, shared by the requests that use it. Each call keeps
+// a reference to the session it started on, so when a failure (or an
+// empty-result reset) replaces the shared session, calls already in
+// flight on the old one carry on undisturbed — an earlier version
+// reset one global session id and broke other visitors' requests.
+interface Session {
+  id: string | null;
+  ready: Promise<void>;
+}
+
+let current: Session | null = null;
 let seq = 0;
 
 interface RpcResponse {
@@ -19,7 +31,7 @@ interface RpcResponse {
   error?: unknown;
 }
 
-async function rpc(method: string, params: unknown, notification = false): Promise<RpcResponse> {
+async function rpc(session: Session, method: string, params: unknown, notification = false): Promise<RpcResponse> {
   seq += 1;
   const id = notification ? undefined : seq;
   const body: Record<string, unknown> = { jsonrpc: "2.0", method, params };
@@ -29,7 +41,7 @@ async function rpc(method: string, params: unknown, notification = false): Promi
     Accept: "application/json, text/event-stream",
     "MCP-Protocol-Version": "2025-03-26",
   };
-  if (sessionId) headers["Mcp-Session-Id"] = sessionId;
+  if (session.id) headers["Mcp-Session-Id"] = session.id;
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers,
@@ -37,7 +49,7 @@ async function rpc(method: string, params: unknown, notification = false): Promi
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const sid = res.headers.get("mcp-session-id");
-  if (sid) sessionId = sid;
+  if (sid) session.id = sid;
   if (notification) return {};
   if (!res.ok) throw new Error(`Tafheem server returned HTTP ${res.status}`);
   const ct = res.headers.get("content-type") ?? "";
@@ -57,30 +69,49 @@ async function rpc(method: string, params: unknown, notification = false): Promi
   return (await res.json()) as RpcResponse;
 }
 
-async function ensureInit(): Promise<void> {
-  if (initialized) return;
-  const r = await rpc("initialize", {
-    protocolVersion: "2025-03-26",
-    capabilities: {},
-    clientInfo: { name: "quran-hadith-portal", version: "1" },
-  });
-  if (r.error) throw new Error("Tafheem server refused initialization");
-  await rpc("notifications/initialized", {}, true);
-  initialized = true;
+// The shared session, initialized once: concurrent callers wait on
+// the same initialization instead of each starting their own.
+function getSession(): Session {
+  if (!current) {
+    const s: Session = { id: null, ready: Promise.resolve() };
+    s.ready = (async () => {
+      const r = await rpc(s, "initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "quran-hadith-portal", version: "1" },
+      });
+      if (r.error) throw new Error("Tafheem server refused initialization");
+      await rpc(s, "notifications/initialized", {}, true);
+    })();
+    // A failed initialization must not stick for later callers.
+    s.ready.catch(() => {
+      if (current === s) current = null;
+    });
+    current = s;
+  }
+  return current;
 }
 
 async function callToolOnce(name: string, args: Record<string, unknown>): Promise<unknown> {
-  await ensureInit();
-  const r = await rpc("tools/call", { name, arguments: args });
-  if (r.error) throw new Error(`Tafheem tool ${name} returned an error`);
-  const result = r.result as { content?: { type: string; text?: string }[]; isError?: boolean };
-  if (!result || result.isError) throw new Error(`Tafheem tool ${name} failed`);
-  const text = result.content?.find((c) => c.type === "text")?.text;
-  if (!text) throw new Error(`Tafheem tool ${name} returned no text`);
+  const session = getSession();
   try {
-    return JSON.parse(text);
-  } catch {
-    return text;
+    await session.ready;
+    const r = await rpc(session, "tools/call", { name, arguments: args });
+    if (r.error) throw new Error(`Tafheem tool ${name} returned an error`);
+    const result = r.result as { content?: { type: string; text?: string }[]; isError?: boolean };
+    if (!result || result.isError) throw new Error(`Tafheem tool ${name} failed`);
+    const text = result.content?.find((c) => c.type === "text")?.text;
+    if (!text) throw new Error(`Tafheem tool ${name} returned no text`);
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  } catch (e) {
+    // Retire this session for future calls (only if nobody replaced
+    // it already); calls in flight on it are left alone.
+    if (current === session) current = null;
+    throw e;
   }
 }
 
@@ -88,16 +119,13 @@ export async function callTafheemTool(name: string, args: Record<string, unknown
   try {
     return await callToolOnce(name, args);
   } catch {
-    // One retry with a fresh session (cold-start stalls are known).
-    initialized = false;
-    sessionId = null;
+    // One retry on a fresh session (cold-start stalls are known).
     return callToolOnce(name, args);
   }
 }
 
 function resetTafheemSession(): void {
-  initialized = false;
-  sessionId = null;
+  current = null;
 }
 
 export interface TafheemAyah {
@@ -450,7 +478,28 @@ async function searchTafheemByTopicOnce(raw: string, topic: string, limit: numbe
   return [];
 }
 
+// Ayah text and notes never change: keep recent ones in memory so a
+// popular ayah is fetched once per server instance, not per visitor.
+const ayahCache = new Map<string, { ayahs: TafheemAyah[]; notes: TafheemNote[] }>();
+const AYAH_CACHE_MAX = 600;
+
 export async function getTafheemAyah(
+  surah: number,
+  ayah: number,
+  language: "en" | "ur"
+): Promise<{ ayahs: TafheemAyah[]; notes: TafheemNote[] }> {
+  const key = `${surah}:${ayah}:${language}`;
+  const hit = ayahCache.get(key);
+  if (hit) return hit;
+  const fresh = await fetchTafheemAyah(surah, ayah, language);
+  if (fresh.ayahs.length) {
+    if (ayahCache.size >= AYAH_CACHE_MAX) ayahCache.delete(ayahCache.keys().next().value!);
+    ayahCache.set(key, fresh);
+  }
+  return fresh;
+}
+
+async function fetchTafheemAyah(
   surah: number,
   ayah: number,
   language: "en" | "ur"

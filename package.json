@@ -2,9 +2,11 @@
   "name": "quran-hadith-portal",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/build-data.mjs",
     "build": "next build",
     "dev": "next dev",
-    "start": "next start"
+    "start": "next start",
+    "data": "node scripts/build-data.mjs"
   },
   "version": "0.1.0",
   "dependencies": {

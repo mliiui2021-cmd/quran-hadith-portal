@@ -13,10 +13,12 @@ export async function GET(
   if (!bookNumber || bookNumber < 1 || bookNumber > 66) {
     return NextResponse.json({ error: "Book number must be 1-66" }, { status: 400 });
   }
-  const [chapters, hadiths] = await Promise.all([
-    getBookChapters(bookNumber),
-    getBookHadiths(bookNumber),
-  ]);
+  let chapters, hadiths;
+  try {
+    [chapters, hadiths] = await Promise.all([getBookChapters(bookNumber), getBookHadiths(bookNumber)]);
+  } catch {
+    return NextResponse.json({ error: "This book could not be loaded just now. Please try again." }, { status: 502 });
+  }
   const counts = new Map<string, number>();
   for (const h of hadiths) counts.set(h.chapter_id, (counts.get(h.chapter_id) ?? 0) + 1);
   return NextResponse.json({

@@ -154,3 +154,8 @@ footer.site a { color: var(--accent); white-space: nowrap; }
   .about { padding: 4px 13px 10px; }
   footer.site { font-size: 0.8rem; }
 }
+
+/* Shown in the answer box while the AI answer is still being written */
+.writing { color: var(--muted, #6b6b6b); font-style: italic; animation: writing-pulse 1.4s ease-in-out infinite; }
+@keyframes writing-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .writing { animation: none; } }

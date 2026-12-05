@@ -13,12 +13,12 @@ export async function GET(req: NextRequest) {
       { status: 400 }
     );
   }
-  const hadiths = [];
-  const missing: number[] = [];
-  for (const n of numbers) {
-    const card = await getHadithByNumber(n);
-    if (card) hadiths.push(card);
-    else missing.push(n);
+  try {
+    const cards = await Promise.all(numbers.map((n) => getHadithByNumber(n)));
+    const hadiths = cards.filter((c) => c !== null);
+    const missing = numbers.filter((_, i) => cards[i] === null);
+    return NextResponse.json({ hadiths, missing });
+  } catch {
+    return NextResponse.json({ error: "The ahadith could not be loaded just now. Please try again." }, { status: 502 });
   }
-  return NextResponse.json({ hadiths, missing });
 }

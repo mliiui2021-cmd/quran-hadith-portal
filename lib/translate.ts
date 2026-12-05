@@ -43,6 +43,7 @@ export function storageKind(): "upstash" | "file" {
 async function upstashGet(n: number): Promise<UrduEntry | null> {
   const res = await fetch(`${UPSTASH_URL}/get/urdu:${n}`, {
     headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`Upstash GET ${res.status}`);
   const data = (await res.json()) as { result: string | null };
@@ -54,6 +55,7 @@ async function upstashSet(entry: UrduEntry): Promise<void> {
     method: "POST",
     headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
     body: JSON.stringify(entry),
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) throw new Error(`Upstash SET ${res.status}`);
 }
@@ -108,7 +110,7 @@ async function googleChromeEx(text: string, sl: string, tl: string): Promise<str
   const url =
     `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${tl}&dt=t&q=` +
     encodeURIComponent(text);
-  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" } });
+  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`chrome-ex ${res.status}`);
   const data = (await res.json()) as unknown;
   if (Array.isArray(data)) {
@@ -123,7 +125,7 @@ async function googleGtx(text: string, sl: string, tl: string): Promise<string> 
   const url =
     `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=` +
     encodeURIComponent(text);
-  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" } });
+  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`gtx ${res.status}`);
   const data = (await res.json()) as [ [string, string][] ];
   const parts = data?.[0];
@@ -140,7 +142,7 @@ async function myMemory(text: string, sl: string, tl: string): Promise<string> {
     `https://api.mymemory.translated.net/get?langpair=${src}|${tl}&q=` +
     encodeURIComponent(text.slice(0, 480)) +
     (email ? `&de=${encodeURIComponent(email)}` : "");
-  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" } });
+  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`mymemory ${res.status}`);
   const data = (await res.json()) as { responseData?: { translatedText?: string } };
   const t = data.responseData?.translatedText;

@@ -6,14 +6,24 @@
 //   /content/hadith-index.json     -> [{ n: hadithNumber, b: bookNumber }]
 //   /content/book-<n>/chapters.json
 //   /content/book-<n>/hadiths.json
-// Files are cached on disk (.data/source) for 7 days so the source site
-// is touched as rarely as possible.
+//
+// Two ways in, fastest first:
+//  1. The BUNDLE: data/jami/jami.json, written by scripts/build-data.mjs
+//     at build time and shipped inside the functions. One local read
+//     gives the whole collection, so a cold start no longer waits on 66
+//     downloads.
+//  2. The network: the source files, cached on disk (.data/source) for
+//     7 days where the disk is writable. Used only when the bundle is
+//     missing (e.g. the source was down at build time, or `next dev`
+//     without `npm run data`). If a refresh fails, an older cached copy
+//     is served rather than failing the request.
 
 import { promises as fs } from "fs";
 import path from "path";
 
 const SOURCE = "https://jami-al-kamil.com";
 const CACHE_DIR = path.join(process.cwd(), ".data", "source");
+const BUNDLE_FILE = path.join(process.cwd(), "data", "jami", "jami.json");
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const TOTAL_HADITHS = 16546;
@@ -75,18 +85,26 @@ async function fetchWithRetry<T>(url: string): Promise<T> {
 
 async function fetchJsonCached<T>(urlPath: string, fileName: string): Promise<T> {
   const file = path.join(CACHE_DIR, fileName);
+  let stale: T | null = null;
   try {
     const st = await fs.stat(file);
-    if (Date.now() - st.mtimeMs < TTL_MS) {
-      return JSON.parse(await fs.readFile(file, "utf8")) as T;
-    }
+    const cached = JSON.parse(await fs.readFile(file, "utf8")) as T;
+    if (Date.now() - st.mtimeMs < TTL_MS) return cached;
+    stale = cached;
   } catch {
     // no cache yet
   }
-  const data = await fetchWithRetry<T>(`${SOURCE}${urlPath}`);
+  let data: T;
+  try {
+    data = await fetchWithRetry<T>(`${SOURCE}${urlPath}`);
+  } catch (e) {
+    // The source is down: an older copy beats an error.
+    if (stale !== null) return stale;
+    throw e;
+  }
   // Best-effort disk cache: on Vercel the filesystem is read-only, so a
   // failed write must never fail the request — the in-memory caches
-  // above still serve repeat lookups for the life of the instance.
+  // below still serve repeat lookups for the life of the instance.
   try {
     await fs.mkdir(CACHE_DIR, { recursive: true });
     await fs.writeFile(file, JSON.stringify(data));
@@ -96,47 +114,108 @@ async function fetchJsonCached<T>(urlPath: string, fileName: string): Promise<T>
   return data;
 }
 
+// ---------- the bundle ----------
+
+type HadithTuple = [number, string, string, string]; // number, chapterId, arabic, english
+
+interface Bundle {
+  books: Book[];
+  chapters: Record<string, Chapter[]>;
+  hadiths: Record<string, HadithTuple[]>;
+}
+
+let bundlePromise: Promise<Bundle | null> | null = null;
+
+// Loaded once per server instance; null when there is no bundle.
+export function loadBundle(): Promise<Bundle | null> {
+  if (!bundlePromise) {
+    bundlePromise = fs
+      .readFile(BUNDLE_FILE, "utf8")
+      .then((raw) => JSON.parse(raw) as Bundle)
+      .catch(() => null);
+  }
+  return bundlePromise;
+}
+
 let booksCache: Book[] | null = null;
 let indexCache: Map<number, number> | null = null;
 const bookHadithsCache = new Map<number, HadithRecord[]>();
 const bookChaptersCache = new Map<number, Chapter[]>();
+const bookByNumberCache = new Map<number, Map<number, HadithRecord>>();
 
 export async function getBooks(): Promise<Book[]> {
   if (!booksCache) {
-    booksCache = await fetchJsonCached<Book[]>("/content/books.json", "books.json");
+    const bundle = await loadBundle();
+    booksCache = bundle ? bundle.books : await fetchJsonCached<Book[]>("/content/books.json", "books.json");
   }
   return booksCache;
 }
 
 export async function getIndex(): Promise<Map<number, number>> {
   if (!indexCache) {
-    const raw = await fetchJsonCached<{ n: number; b: number }[]>(
-      "/content/hadith-index.json",
-      "hadith-index.json"
-    );
-    indexCache = new Map(raw.map((r) => [r.n, r.b]));
+    const bundle = await loadBundle();
+    if (bundle) {
+      const m = new Map<number, number>();
+      for (const [book, list] of Object.entries(bundle.hadiths)) {
+        for (const h of list) m.set(h[0], Number(book));
+      }
+      indexCache = m;
+    } else {
+      const raw = await fetchJsonCached<{ n: number; b: number }[]>(
+        "/content/hadith-index.json",
+        "hadith-index.json"
+      );
+      indexCache = new Map(raw.map((r) => [r.n, r.b]));
+    }
   }
   return indexCache;
 }
 
+// In-flight loads, so parallel lookups in the same book share one
+// download instead of each starting their own.
+const bookHadithsPending = new Map<number, Promise<HadithRecord[]>>();
+
 export async function getBookHadiths(bookNumber: number): Promise<HadithRecord[]> {
-  if (!bookHadithsCache.has(bookNumber)) {
-    const data = await fetchJsonCached<HadithRecord[]>(
-      `/content/book-${bookNumber}/hadiths.json`,
-      `book-${bookNumber}-hadiths.json`
-    );
-    bookHadithsCache.set(bookNumber, data);
+  const cached = bookHadithsCache.get(bookNumber);
+  if (cached) return cached;
+  let pending = bookHadithsPending.get(bookNumber);
+  if (!pending) {
+    pending = (async () => {
+      const bundle = await loadBundle();
+      const data: HadithRecord[] = bundle
+        ? (bundle.hadiths[bookNumber] ?? []).map((h) => ({
+            hadith_number: h[0],
+            chapter_id: h[1],
+            arabic_display: h[2],
+            english_display: h[3],
+          }))
+        : await fetchJsonCached<HadithRecord[]>(
+            `/content/book-${bookNumber}/hadiths.json`,
+            `book-${bookNumber}-hadiths.json`
+          );
+      const byNumber = new Map<number, HadithRecord>();
+      for (const r of data) byNumber.set(r.hadith_number, r);
+      bookByNumberCache.set(bookNumber, byNumber);
+      bookHadithsCache.set(bookNumber, data);
+      return data;
+    })().finally(() => bookHadithsPending.delete(bookNumber));
+    bookHadithsPending.set(bookNumber, pending);
   }
-  return bookHadithsCache.get(bookNumber)!;
+  return pending;
 }
 
 export async function getBookChapters(bookNumber: number): Promise<Chapter[]> {
   if (!bookChaptersCache.has(bookNumber)) {
-    const data = await fetchJsonCached<{ chapters: Chapter[] }>(
-      `/content/book-${bookNumber}/chapters.json`,
-      `book-${bookNumber}-chapters.json`
-    );
-    bookChaptersCache.set(bookNumber, data.chapters);
+    const bundle = await loadBundle();
+    const data = bundle
+      ? (bundle.chapters[bookNumber] ?? [])
+      : (
+          await fetchJsonCached<{ chapters: Chapter[] }>(
+            `/content/book-${bookNumber}/chapters.json`,
+            `book-${bookNumber}-chapters.json`
+          )
+        ).chapters;
+    bookChaptersCache.set(bookNumber, data);
   }
   return bookChaptersCache.get(bookNumber)!;
 }
@@ -164,8 +243,8 @@ export async function getHadithByNumber(n: number): Promise<HadithCard | null> {
   const index = await getIndex();
   const bookNumber = index.get(n);
   if (!bookNumber) return null;
-  const hadiths = await getBookHadiths(bookNumber);
-  const rec = hadiths.find((h) => h.hadith_number === n);
+  await getBookHadiths(bookNumber);
+  const rec = bookByNumberCache.get(bookNumber)?.get(n);
   if (!rec) return null;
   return toCard(rec, bookNumber);
 }

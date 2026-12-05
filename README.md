@@ -37,9 +37,29 @@ See `.env.example`.
 
 ```bash
 npm install
-npm run build
+npm run build   # also runs `npm run data` first (see below)
 npm run start
 ```
+
+For `npm run dev`, run `npm run data` once first, or the portal fetches
+the hadith files from the source at run time (slower).
+
+## Speed and reliability
+
+- **Bundled hadith data.** Before each build, `scripts/build-data.mjs`
+  downloads the whole Jami collection from jami-al-kamil.com into one
+  compact file, `data/jami/jami.json`, which is shipped inside the
+  server functions. Search and lookups then read it from local disk, so
+  a cold start no longer waits on 66 downloads. The file is generated
+  on every build and not committed. If the source is down at build
+  time, the build still succeeds and the portal falls back to fetching
+  the source at run time.
+- **Streamed answers.** `/api/combined-ask` and `/api/ask` stream NDJSON
+  events: the passages from both sources first, then the AI answer
+  piece by piece, so visitors read results while the answer is written.
+- **Timeouts everywhere.** Every call to Gemini, Tafheem, the
+  translators and Upstash has a hard timeout, so a stalled service
+  degrades to a sources-only answer instead of hanging the request.
 
 ## Deploy (Vercel, free)
 

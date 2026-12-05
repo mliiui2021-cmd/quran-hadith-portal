@@ -25,7 +25,7 @@
 // Every failure here degrades silently to the caller's previous
 // behaviour — this layer can only add results, never remove them.
 
-const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"];
+import { geminiGenerate, hasGeminiKey } from "./gemini";
 
 const PHRASE_MAP: Record<string, string[]> = {
   perjury: ["false witness", "false testimony", "false oath"],
@@ -46,8 +46,7 @@ export async function intentPhrases(question: string): Promise<string[]> {
   const cacheKey = question.trim().toLowerCase();
   const cached = intentCache.get(cacheKey);
   if (cached) return cached;
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return [];
+  if (!hasGeminiKey()) return [];
   const prompt = [
     "A searcher asked the question below. Two English-translated collections are searched by keywords: the Qur'an (Tafheem-ul-Quran translation) and a hadith collection (Al-Jami' al-Kamil). The question's literal words found nothing, usually because they are abstract, legal or modern terms the translations do not use.",
     "Reply with ONLY a JSON array of exactly 3 short search phrases (2-4 simple English words each) that express the question's topic in the plain vocabulary of Qur'an and hadith translations, approaching the topic from different angles.",
@@ -56,43 +55,24 @@ export async function intentPhrases(question: string): Promise<string[]> {
     "",
     `Question: ${question}`,
   ].join("\n");
-  for (const model of GEMINI_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 200 },
-          }),
-        }
-      );
-      if (!res.ok) continue; // model gone or quota hit — try the next
-      const data = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim() ?? "";
-      const m = text.match(/\[[\s\S]*\]/);
-      if (!m) continue;
-      const parsed: unknown = JSON.parse(m[0]);
-      if (!Array.isArray(parsed)) continue;
-      const phrases = parsed
-        .filter((x): x is string => typeof x === "string")
-        .map((x) => x.trim())
-        .filter((x) => x.length >= 3 && x.length <= 60)
-        .slice(0, 3);
-      if (phrases.length) {
-        intentCache.set(cacheKey, phrases);
-        return phrases;
-      }
-    } catch {
-      // a failed model changes nothing — try the next one
-      continue;
-    }
+  try {
+    // Short timeout: this is a rescue step in front of the answer.
+    const text = await geminiGenerate(prompt, { temperature: 0.1, maxOutputTokens: 200, timeoutMs: 8000, deadlineMs: 10_000 });
+    const m = text.match(/\[[\s\S]*\]/);
+    if (!m) return [];
+    const parsed: unknown = JSON.parse(m[0]);
+    if (!Array.isArray(parsed)) return [];
+    const phrases = parsed
+      .filter((x): x is string => typeof x === "string")
+      .map((x) => x.trim())
+      .filter((x) => x.length >= 3 && x.length <= 60)
+      .slice(0, 3);
+    if (phrases.length) intentCache.set(cacheKey, phrases);
+    return phrases;
+  } catch {
+    // every model failed or timed out — the caller keeps its results
+    return [];
   }
-  return [];
 }
 
 // All rescue phrases for a failed search: the built-in map first
