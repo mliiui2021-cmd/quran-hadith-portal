@@ -64,7 +64,7 @@ export const STRINGS = {
     hadith: "Hadith",
     comparative: "Comparative translation",
     urTafheemLabel: "Urdu: Maududi's original Tafheem-ul-Quran",
-    urHadithLabel: "Urdu: AI translation, not checked by a scholar. For understanding only.",
+    urHadithLabel: "Urdu: AI translation",
     urNotLoaded: "The Urdu text did not load for this ayah. Ask again to retry.",
     translating: "Translating into Urdu…",
     urFailed: "The Urdu translation did not load.",
@@ -145,7 +145,7 @@ export const STRINGS = {
     hadith: "حدیث",
     comparative: "تقابلی ترجمہ",
     urTafheemLabel: "اردو: مولانا مودودیؒ کی اصل تفہیم القرآن",
-    urHadithLabel: "اردو: اے آئی ترجمہ، کسی عالم کا تصدیق شدہ نہیں۔ صرف سمجھنے کے لیے۔",
+    urHadithLabel: "اردو: اے آئی ترجمہ",
     urNotLoaded: "اس آیت کا اردو متن لوڈ نہیں ہوا۔ دوبارہ کوشش کریں۔",
     translating: "اردو ترجمہ ہو رہا ہے…",
     urFailed: "اردو ترجمہ لوڈ نہیں ہوا۔",
@@ -189,7 +189,7 @@ export const ABOUT = {
     languages:
       "Passages can be shown in Arabic, English and Urdu in any combination, and answers can be written in English, Urdu or Arabic. This website itself can be used in English or Urdu.",
     honesty:
-      "The Urdu of the Qur'an is Maududi's original Tafheem-ul-Quran. The Urdu of the ahadith is an AI machine translation, for understanding only. Answers are AI summaries of the passages shown. Always read the passages themselves, and ask a scholar for rulings.",
+      "The Urdu of the Qur'an is Maududi's original Tafheem-ul-Quran. The Urdu of the ahadith is an AI machine translation. Answers are AI summaries of the passages shown. Always read the passages themselves, and ask a scholar for rulings.",
   },
   ur: {
     intro:
@@ -202,6 +202,6 @@ export const ABOUT = {
     languages:
       "متن عربی، انگریزی اور اردو میں کسی بھی امتزاج میں دکھایا جا سکتا ہے، اور جواب انگریزی، اردو یا عربی میں لکھا جا سکتا ہے۔ یہ ویب سائٹ خود انگریزی یا اردو میں استعمال کی جا سکتی ہے۔",
     honesty:
-      "قرآن کی اردو مولانا مودودیؒ کی اصل تفہیم القرآن ہے۔ احادیث کا اردو ترجمہ اے آئی (مشینی) ترجمہ ہے، صرف سمجھنے کے لیے۔ جوابات دکھائے گئے حوالوں کے اے آئی خلاصے ہیں۔ ہمیشہ اصل حوالے خود پڑھیں، اور شرعی احکام کے لیے کسی عالم سے رجوع کریں۔",
+      "قرآن کی اردو مولانا مودودیؒ کی اصل تفہیم القرآن ہے۔ احادیث کا اردو ترجمہ اے آئی (مشینی) ترجمہ ہے۔ جوابات دکھائے گئے حوالوں کے اے آئی خلاصے ہیں۔ ہمیشہ اصل حوالے خود پڑھیں، اور شرعی احکام کے لیے کسی عالم سے رجوع کریں۔",
   },
 };
