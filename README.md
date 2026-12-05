@@ -18,8 +18,10 @@ still shows both sources' passages, so it never returns empty.
 The page has three tabs: **Ask** (both sources together), **Qur'an**
 (open an ayah by reference such as `2:153-157`, or search Tafheem by
 topic, with Maududi's notes) and **Hadith** (open ahadith by number,
-comma list or range, or browse the 66 books and their chapters). Urdu
-machine translation is available on demand for any hadith (labelled as machine translation, saved
+comma list or range, or browse the 66 books and their chapters). The website
+itself can be switched between English and Urdu, and an About page
+explains it in both. Urdu AI machine translation is available on
+demand for any hadith, with a warning on every page (labelled as machine translation, saved
 permanently after the first translation when Upstash is configured).
 
 ## Environment variables

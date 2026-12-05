@@ -344,8 +344,6 @@ button { font: inherit; color: inherit; }
   font-family: var(--font-ui);
   font-size: 0.8125rem;
   color: var(--ink-3);
-  direction: ltr;
-  text-align: left;
 }
 .writing { color: var(--ink-3); font-style: italic; }
 @media (prefers-reduced-motion: no-preference) {
@@ -469,8 +467,6 @@ span.cite { color: var(--ink-3); }
   font-family: var(--font-ui);
   font-size: 0.8125rem;
   color: var(--ink-3);
-  direction: ltr;
-  text-align: left;
   margin: -0.4rem 0 0.85rem;
 }
 .grade {
@@ -816,3 +812,117 @@ span.nm { cursor: default; color: var(--ink-3); font-weight: 400; min-width: 0; 
 .volume::after { display: none; }
 .volume .count { display: block; margin-top: 0.1rem; font-size: 0.8125rem; }
 .jump + .answer { margin-top: 1rem; }
+
+
+/* ═════════ Site language, About, warning ═════════ */
+
+.mast-tools { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.mast-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  padding: 0 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--binding-ink) 28%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--binding-ink);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease), border-color 180ms var(--ease);
+}
+.mast-btn svg { width: 1rem; height: 1rem; }
+.mast-btn:hover { border-color: var(--gold); }
+.mast-btn.on { background: var(--binding-deep); border-color: var(--gold); }
+.mast-btn.lang-switch { background: var(--gold); border-color: var(--gold); color: var(--binding-deep); font-weight: 600; }
+.mast-btn.lang-switch[lang="ur"] { font-family: var(--font-ur), var(--font-ar), serif; font-size: 1rem; line-height: 1; padding-top: 0.2rem; }
+.mast-btn.lang-switch:hover { background: color-mix(in srgb, var(--gold) 85%, white); }
+
+/* About: two sheets, the interface language first */
+.about-title { font-size: 1.25rem; margin: 0 0 1rem; color: var(--binding); }
+@media (prefers-color-scheme: dark) { .about-title { color: var(--gold-text); } }
+.about-sheet {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--sheet-radius);
+  padding: 1.1rem 1.25rem 0.5rem;
+  margin-bottom: 1rem;
+}
+.about-sheet h3 { font-family: var(--font-ui); font-size: 0.8125rem; font-weight: 600; color: var(--ink-3); margin: 0 0 0.5rem; }
+.about-sheet p { margin: 0 0 0.9rem; }
+.about-sheet dl { margin: 0 0 0.9rem; display: grid; gap: 0.6rem; }
+.about-sheet dl div { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.75rem; align-items: baseline; }
+.about-sheet dt { font-family: var(--font-ui); font-weight: 700; font-size: 0.875rem; color: var(--binding); }
+@media (prefers-color-scheme: dark) { .about-sheet dt { color: var(--gold-text); } }
+.about-sheet dd { margin: 0; }
+.about-honesty { color: var(--ink-2); font-size: 0.9375rem; }
+.about-sheet.ur { font-family: var(--font-ur), var(--font-ar), serif; font-size: 1.0625rem; line-height: 2.3; }
+.about-sheet.ur dt { font-family: var(--font-ur), var(--font-ar), serif; font-size: 1rem; }
+.about-sheet.ur .about-honesty { font-size: 1rem; }
+@media (max-width: 420px) { .about-sheet dl div { grid-template-columns: 1fr; gap: 0.1rem; } }
+
+/* The hadith-Urdu warning, both languages, on every page */
+.warning {
+  border: 1px solid color-mix(in srgb, var(--hadith) 30%, var(--rule));
+  background: color-mix(in srgb, var(--hadith) 6%, var(--paper));
+  border-radius: var(--sheet-radius);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+  color: var(--ink);
+}
+.warning p { margin: 0; font-size: 0.875rem; line-height: 1.6; }
+.warning p + p { margin-top: 0.5rem; }
+.warning p[lang="ur"] { font-family: var(--font-ur), var(--font-ar), serif; font-size: 1rem; line-height: 2.2; }
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Urdu interface: Nastaliq for the interface, right to left, more air */
+.ui-ur { --font-ui: var(--font-ur), var(--font-ar), serif; }
+.ui-ur .field-label,
+.ui-ur .hint,
+.ui-ur .examples p,
+.ui-ur .quick p,
+.ui-ur .stage,
+.ui-ur .notice,
+.ui-ur .error,
+.ui-ur .label,
+.ui-ur .grade,
+.ui-ur .answer-foot,
+.ui-ur .volume .count,
+.ui-ur .credits { font-size: 0.9375rem; line-height: 2.1; }
+.ui-ur .promise { font-family: var(--font-ur), var(--font-ar), serif; line-height: 2.2; }
+.ui-ur .ribbon button,
+.ui-ur .subtabs button { font-size: 1.0625rem; padding-top: 0.25rem; }
+.ui-ur .go, .ui-ur .tool, .ui-ur .jump a, .ui-ur .mast-btn { line-height: 1; padding-top: 0.2rem; }
+.ui-ur .go { font-size: 1rem; }
+.ui-ur .volume { font-size: 1.125rem; line-height: 1.9; }
+.ui-ur .answer-head strong { font-size: 1.0625rem; }
+.ui-ur .segmented > span { font-size: 0.9375rem; }
+.ui-ur .quick button { font-family: var(--font-ur), var(--font-ar), serif; line-height: 1.9; padding-block: 0.2rem; }
+.ui-ur .quick button b { font-family: system-ui, sans-serif; }
+.ui-ur .rhead .ref { font-family: var(--font-ur), var(--font-ar), serif; }
+.ui-ur .select { background-position: left 0.9rem center; padding: 0.5rem 0.9rem 0.5rem 2.25rem; }
+.ui-ur .title-ur { text-align: right; }
+.ui-ur .rhead::after { transform-origin: right; }
+.ui-ur .credits { font-family: var(--font-ur), var(--font-ar), serif; }
+.ui-ur .note::before { left: auto; right: 0; }
+.ui-ur .note[lang], .ui-ur .notes[lang="en"] .note::before { left: 0; right: auto; }
+.title-en { white-space: nowrap; }
+.ui-ur .title-en { text-align: right; }
+@media (max-width: 420px) {
+  .title-en { font-size: 1rem; }
+  .title-ur { font-size: 1.5rem; }
+  .mast-btn { padding: 0 0.65rem; }
+}
+@media (max-width: 350px) {
+  .mast-btn .about-word { display: none; }
+}

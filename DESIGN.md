@@ -88,6 +88,11 @@ typography:
     fontSize: "1.85rem"
     fontWeight: 400
     lineHeight: 2.2
+  title-ur-narrow:
+    fontFamily: "Noto Nastaliq Urdu, serif"
+    fontSize: "1.5rem"
+    fontWeight: 400
+    lineHeight: 1.9
   title-ur-wide:
     fontFamily: "Noto Nastaliq Urdu, serif"
     fontSize: "2.1rem"
@@ -204,6 +209,12 @@ Each passage is a sheet: running head with the reference in a tinted badge (sour
 
 ### Display preferences
 Labelled segmented controls on every tab: "Show texts" (Arabic, English, Urdu, any mix) and, on Ask, "Answer in". Never unlabelled toggles in the masthead.
+
+### Site language and About
+The masthead carries two pills: About (opens an About view with the English and Urdu texts, the interface language first) and a gold language switch that turns the whole interface to Urdu (right to left, Nastaliq for interface text) or back to English. Passages keep their own scripts and directions in both.
+
+### Hadith-Urdu warning
+Every page ends with a bordered warning in English and Urdu (oxblood at 6% on paper) that the hadith Urdu is AI machine translation, unchecked by a scholar.
 
 ### Jump strip
 After an answer, a solid strip stays under the ribbon with pills: Answer, Qur'an n, Hadith n.
