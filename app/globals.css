@@ -401,7 +401,7 @@ button { font: inherit; color: inherit; }
 .cite {
   display: inline-block;
   padding: 0 0.3em;
-  margin: 0 0.05em;
+  margin: 0 0 0 0.15em;
   border-radius: 4px;
   font-family: var(--font-ui);
   font-size: 0.78em;

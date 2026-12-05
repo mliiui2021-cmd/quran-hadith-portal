@@ -363,6 +363,7 @@ function flash(id: string) {
 function renderCitation(body: string, onPage: Set<string>, key: string) {
   const out: React.ReactNode[] = [];
   let kind: "q" | "h" | null = null;
+  const seen = new Set<string>();
   body.split(/[,;]\s*/).forEach((part, i) => {
     if (/^\s*(?:Quran|Qur'an|Qur’an)/i.test(part)) kind = "q";
     else if (/^\s*Hadith/i.test(part)) kind = "h";
@@ -370,6 +371,8 @@ function renderCitation(body: string, onPage: Set<string>, key: string) {
     if (!ref || !kind) return;
     const label = kind === "q" ? `${ref[1]}:${ref[2]}` : `Hadith ${ref[1]}`;
     const id = kind === "q" ? `q-${ref[1]}-${ref[2]}` : `h-${ref[1]}`;
+    if (seen.has(id)) return;
+    seen.add(id);
     if (onPage.has(id)) {
       out.push(<a key={`${key}-${i}`} href={`#${id}`} className={`cite ${kind}`} onClick={() => flash(id)}>{label}</a>);
     } else if (kind === "h") {
@@ -415,7 +418,11 @@ function AnswerText({ text, onPage }: { text: string; onPage: Set<string> }) {
   text.split("\n").forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return flush(i);
-    const h = line.match(/^#{1,4}\s+(.*)$/) ?? line.match(/^\*\*([^*]+)\*\*:?$/);
+    // Headings come as Markdown, bold lines, or plain short lines
+    // without end punctuation ("From the Qur'an (Tafheem ul Quran)").
+    const h = line.match(/^#{1,4}\s+(.*)$/) ?? line.match(/^\*\*([^*]+)\*\*:?$/) ??
+      (line.length <= 70 && !CITE_RE.test(line) && !/[.!?؟۔:،,]$/.test(line) ? [line, line] : null);
+    CITE_RE.lastIndex = 0;
     const b = line.match(/^[-*•]\s+(.*)$/);
     if (b) { bullets.push(<li key={i}>{renderInline(b[1], `b${i}`, onPage)}</li>); return; }
     flush(i);
