@@ -15,12 +15,12 @@
 //  2. Gemini intent analysis: the model reads the question in ANY
 //     language, works out what it is really asking, and returns
 //     alternative search phrases for that intent. The Ask routes run
-//     it whenever the literal search comes back missing or thin —
-//     the same loop a human researcher follows: search, judge the
-//     haul, re-analyse, search again with better phrases. A question
-//     whose literal words already fill both sources skips it, so it
-//     costs no extra quota there. Results are cached per question
-//     for the life of the server instance.
+//     it for every question, in parallel with the literal search, and
+//     search its phrases too — the literal words of a question are
+//     often not the translations' words even when results come back.
+//     The search routes run it only as a rescue when the literal
+//     search comes back thin. Results are cached per question for the
+//     life of the server instance.
 //
 // Every failure here degrades silently to the caller's previous
 // behaviour — this layer can only add results, never remove them.
@@ -48,10 +48,11 @@ export async function intentPhrases(question: string): Promise<string[]> {
   if (cached) return cached;
   if (!hasGeminiKey()) return [];
   const prompt = [
-    "A searcher asked the question below. Two English-translated collections are searched by keywords: the Qur'an (Tafheem-ul-Quran translation) and a hadith collection (Al-Jami' al-Kamil). The question's literal words found nothing, usually because they are abstract, legal or modern terms the translations do not use.",
-    "Reply with ONLY a JSON array of exactly 3 short search phrases (2-4 simple English words each) that express the question's topic in the plain vocabulary of Qur'an and hadith translations, approaching the topic from different angles.",
+    "A searcher asked the question below. Two English-translated collections are searched by keywords: the Qur'an (Tafheem-ul-Quran translation) and a hadith collection (Al-Jami' al-Kamil). The question's own words often miss, because they are abstract, legal or modern terms, or phrased differently from the translations.",
+    "Reply with ONLY a JSON array of exactly 3 short search phrases (1-3 simple English words each) that express the question's topic in the plain vocabulary of Qur'an and hadith translations, approaching the topic from different angles. Prefer the words the translations themselves would use.",
     'Example — question "perjury" → ["false witness", "false testimony", "false oath"]',
     'Example — question "what happens after death" → ["life after death", "the grave", "day of resurrection"]',
+    'Example — question "how should I treat my mother" → ["kindness to parents", "mother", "honour parents"]',
     "",
     `Question: ${question}`,
   ].join("\n");
@@ -75,9 +76,12 @@ export async function intentPhrases(question: string): Promise<string[]> {
   }
 }
 
-// All rescue phrases for a failed search: the built-in map first
+// Alternative search phrases for a question: the built-in map first
 // (free), then AI intent analysis of the ORIGINAL question, which the
-// model reads in whatever language the user asked in.
+// model reads in whatever language the user asked in. The Ask routes
+// run this for every question (when a Gemini key is set), alongside
+// the literal search; the search routes use it as a rescue when the
+// literal words find little.
 export async function smartPhrases(question: string, searchQuestion: string): Promise<string[]> {
   const out: string[] = [...phraseMapPhrases(searchQuestion)];
   try {

@@ -68,6 +68,25 @@ Production and Preview, framework preset Next.js, root directory at
 the project root. Every answer credits its sources and links back to
 tafheemulquran.net and jami-al-kamil.com on each item.
 
+## How results are found and ranked
+
+- **Hadith search** uses BM25 ranking (`lib/search.ts`): rare words
+  weigh more than common ones, long texts are normalised for length,
+  and each hadith's **chapter title** is searched too, weighted up.
+  Words match their related forms (kindness/kind, pray/prayer) and
+  British/American spellings (neighbour/neighbor).
+- **Qur'an search** (`lib/tafheem.ts`): Tafheem's search needs every
+  word to match, so the portal searches the whole topic and each of
+  its words in parallel, then ranks the merged ayahs by how much of
+  the question each one covers.
+- **Ask** (with a Gemini key): every question is also expanded into
+  three phrases in the translations' own vocabulary (`lib/intent.ts`),
+  searched alongside the literal question. From that wider pool,
+  Gemini picks the passages that answer the question by meaning
+  (`lib/rerank.ts`). If that step fails, the keyword ranking stands.
+- **Citations** in AI answers, like `[Quran 17:23]` or `[Hadith 1775]`,
+  link to the cited card on the page.
+
 ## Notes on the sources
 
 - Tafheem search is keyword-based; the portal reduces a question to

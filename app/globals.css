@@ -159,3 +159,11 @@ footer.site a { color: var(--accent); white-space: nowrap; }
 .writing { color: var(--muted, #6b6b6b); font-style: italic; animation: writing-pulse 1.4s ease-in-out infinite; }
 @keyframes writing-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .writing { animation: none; } }
+
+/* Citations in AI answers link to the cited card */
+.answer-box a.cite { color: inherit; text-decoration: underline; text-decoration-color: var(--muted, #68707c); text-underline-offset: 2px; white-space: nowrap; }
+.answer-box a.cite:hover { text-decoration-color: currentColor; }
+.cite-group { white-space: normal; }
+.card { scroll-margin-top: 16px; }
+.card:target { outline: 2px solid var(--muted, #68707c); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

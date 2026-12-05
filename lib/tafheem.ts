@@ -433,15 +433,57 @@ export async function searchTafheemByTopic(raw: string, limit = 7): Promise<Tafh
   return ayahs;
 }
 
-async function searchTafheemByTopicOnce(raw: string, topic: string, limit: number): Promise<TafheemAyah[]> {
-  let ayahs = await searchTafheem(topic, limit);
-  if (ayahs.length) return ayahs;
-  const words = topic.split(" ").filter(Boolean).sort((a, b) => b.length - a.length);
-  for (const w of words) {
-    if (w === topic) continue;
-    ayahs = await searchTafheem(w, limit);
-    if (ayahs.length) return ayahs;
+// Simple stem for coverage checks: "kindness" -> "kind",
+// "parents" -> "parent", "patience" -> "patien" (matches "patient").
+function coverStem(w: string): string {
+  const st = w.replace(/(ness|ings?|ed|ly|es|s|ce)$/, "");
+  return st.length >= 4 ? st : w;
+}
+
+// Merge the result lists of several searches into one ranking. An ayah
+// scores for being found by the whole topic, for each of the topic's
+// words its translation contains (coverage — the ayah that speaks of
+// "kindness" AND "parents" beats one that mentions only one), and a
+// little for its position in each list. Comparative (non-Tafheem)
+// translations rank below Tafheem's own.
+function rankMerged(lists: { ayahs: TafheemAyah[]; whole: boolean }[], words: string[], limit: number): TafheemAyah[] {
+  const stems = [...new Set(words.filter((w) => w.length >= 3).map(coverStem))];
+  const byKey = new Map<string, { a: TafheemAyah; score: number }>();
+  for (const { ayahs, whole } of lists) {
+    ayahs.forEach((a, rank) => {
+      const key = `${a.surah}:${a.ayah}`;
+      let e = byKey.get(key);
+      if (!e) {
+        const text = a.translation.toLowerCase();
+        const covered = stems.filter((st) => text.includes(st)).length;
+        e = { a, score: covered * 4 - (a.comparative ? 6 : 0) };
+        byKey.set(key, e);
+      }
+      if (whole) e.score += 8;
+      e.score += Math.max(0, 1 - rank / 15);
+    });
   }
+  return [...byKey.values()].sort((x, y) => y.score - x.score).slice(0, limit).map((e) => e.a);
+}
+
+async function searchTafheemByTopicOnce(raw: string, topic: string, limit: number): Promise<TafheemAyah[]> {
+  const words = topic.split(" ").filter(Boolean);
+  const singles = words.length > 1 ? words.filter((w) => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3) : [];
+
+  // Wave 1, in parallel: the whole topic (their search needs EVERY word
+  // to match, so "kindness parents" alone finds a single ayah) and each
+  // of its words on its own, merged and ranked by coverage.
+  const wave = await Promise.all([
+    searchTafheem(topic, limit).then((ayahs) => ({ ayahs, whole: true })),
+    ...singles.map((w) =>
+      searchTafheem(w, 15)
+        .then((ayahs) => ({ ayahs, whole: false }))
+        .catch(() => ({ ayahs: [] as TafheemAyah[], whole: false }))
+    ),
+  ]);
+  let ayahs = rankMerged(wave, words, limit);
+  if (ayahs.length) return ayahs;
+
   // Transliterated terms in any spelling: try the English word the
   // translation uses (see the transliteration engine above).
   for (const w of words) {

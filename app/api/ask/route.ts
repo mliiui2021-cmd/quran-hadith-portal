@@ -4,6 +4,7 @@ import { toSearchQuestion } from "@/lib/query";
 import { smartPhrases } from "@/lib/intent";
 import { geminiStream, hasGeminiKey } from "@/lib/gemini";
 import { ndjsonResponse } from "@/lib/stream";
+import { rerankSources } from "@/lib/rerank";
 import type { HadithCard } from "@/lib/source";
 
 export const dynamic = "force-dynamic";
@@ -64,18 +65,24 @@ export async function POST(req: NextRequest) {
     // still uses the original question.
     const searchQuestion = (await toSearchQuestion(question)).text;
 
-    let hadiths = await topCardsForQuestion(searchQuestion, 8);
-    if (hadiths.length < 5) {
-      // Intent analysis: the literal search came back thin, so
-      // re-analyse what the question is really about and search its
-      // intent phrases too (in parallel), merging the finds.
-      const phrases = await smartPhrases(question, searchQuestion);
+    // A wide pool: the literal question plus, when AI is on, intent
+    // phrases searched alongside it (without AI, only as a rescue when
+    // the literal search is thin); then the model picks the ahadith
+    // that answer the question by meaning (lib/rerank.ts).
+    const ai = hasGeminiKey();
+    const phrasesP = ai ? smartPhrases(question, searchQuestion) : null;
+    const pool = await topCardsForQuestion(searchQuestion, 12);
+    const phrases = phrasesP ? await phrasesP : pool.length < 5 ? await smartPhrases(question, searchQuestion) : [];
+    if (phrases.length) {
       const more = await Promise.all(phrases.map((p) => topCardsForQuestion(p, 8).catch(() => [] as HadithCard[])));
-      for (const list of more) {
-        for (const h of list) if (!hadiths.some((x) => x.number === h.number)) hadiths.push(h);
+      for (let r = 0; r < 8; r++) {
+        for (const list of more) {
+          const h = list[r];
+          if (h && !pool.some((x) => x.number === h.number)) pool.push(h);
+        }
       }
-      hadiths = hadiths.slice(0, 8);
     }
+    const hadiths = (await rerankSources(question, [], pool.slice(0, 20), 0, 8)).hadith;
 
     if (hadiths.length === 0) {
       send({ type: "sources", hadiths: [], note: null, aiComing: false });

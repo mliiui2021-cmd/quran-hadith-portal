@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { searchTafheemByTopic, getTafheemNotes, getTafheemUrdu, type TafheemAyah, type TafheemNote } from "@/lib/tafheem";
+import { searchTafheem, searchTafheemByTopic, getTafheemNotes, getTafheemUrdu, type TafheemAyah, type TafheemNote } from "@/lib/tafheem";
+import { rerankSources } from "@/lib/rerank";
 import { toSearchQuestion } from "@/lib/query";
 import { smartPhrases } from "@/lib/intent";
 import { topCardsForQuestion } from "@/lib/search";
@@ -114,57 +115,60 @@ export async function POST(req: NextRequest) {
     }
     const searchQuestion = sq.text;
 
-    // --- Both sources in parallel ---
+    // --- Retrieval: a wide pool from both sources, in parallel ---
+    // 1. The literal question, searched at once in both sources.
+    // 2. Intent analysis (lib/intent.ts) — runs alongside step 1 for
+    //    every question when AI is on: the question's own words are
+    //    often not the translations' words. Its phrases are searched too.
+    //    Without AI it is only a rescue when the literal search is thin.
+    // 3. With AI on, the model picks the passages that answer the
+    //    question by meaning from the merged pool (lib/rerank.ts).
+    const ai = hasGeminiKey();
+    const phrasesP = ai ? smartPhrases(question, searchQuestion) : null;
     const [tafheemResult, jamiResult] = await Promise.all([
-      (async (): Promise<{ items: TafheemItem[]; failed: boolean }> => {
-        try {
-          const ayahs = await searchTafheemByTopic(searchQuestion, 7);
-          const items = ayahs.map((a) => ({ ...a, notes: [] as TafheemNote[] }));
-          await attachTopNotes(items);
-          return { items, failed: false };
-        } catch {
-          return { items: [], failed: true };
-        }
-      })(),
-      (async (): Promise<{ items: HadithCard[]; failed: boolean }> => {
-        try {
-          return { items: await topCardsForQuestion(searchQuestion, 6), failed: false };
-        } catch {
-          return { items: [], failed: true };
-        }
-      })(),
+      searchTafheemByTopic(searchQuestion, 10)
+        .then((items) => ({ items, failed: false }))
+        .catch(() => ({ items: [] as TafheemAyah[], failed: true })),
+      topCardsForQuestion(searchQuestion, 10)
+        .then((items) => ({ items, failed: false }))
+        .catch(() => ({ items: [] as HadithCard[], failed: true })),
     ]);
-    const tafheem = tafheemResult.items;
-    const hadiths = jamiResult.items;
+    const tafheemPool: TafheemAyah[] = [...tafheemResult.items];
+    const hadithPool: HadithCard[] = [...jamiResult.items];
 
-    // Intent analysis, the way a researcher works: if the first search
-    // comes back thin, step back, re-analyse what the question is really
-    // about, and search again with better phrases — the sources' own
-    // vocabulary (see lib/intent.ts). The phrases are searched in
-    // parallel; a question whose literal words already filled both
-    // sources needs no second pass.
-    if (tafheem.length < 3 || hadiths.length < 3) {
-      const phrases = await smartPhrases(question, searchQuestion);
+    const phrases = phrasesP
+      ? await phrasesP
+      : tafheemPool.length < 3 || hadithPool.length < 3
+        ? await smartPhrases(question, searchQuestion)
+        : [];
+    if (phrases.length) {
+      // Each phrase is searched once in each source, all in parallel.
+      // (One Tafheem call per phrase, not the full topic search, to keep
+      // the burst on their server small.)
       const more = await Promise.all(
         phrases.map((phrase) =>
           Promise.all([
-            searchTafheemByTopic(phrase, 7).catch(() => [] as TafheemAyah[]),
+            searchTafheem(phrase, 8).catch(() => [] as TafheemAyah[]),
             topCardsForQuestion(phrase, 6).catch(() => [] as HadithCard[]),
           ])
         )
       );
-      for (const [t2, j2] of more) {
-        for (const a of t2) {
-          if (!tafheem.some((x) => x.surah === a.surah && x.ayah === a.ayah)) tafheem.push({ ...a, notes: [] });
-        }
-        for (const h of j2) {
-          if (!hadiths.some((x) => x.number === h.number)) hadiths.push(h);
+      // Interleave the phrases' finds so every angle is represented.
+      for (let r = 0; r < 8; r++) {
+        for (const [t2, j2] of more) {
+          const a = t2[r];
+          if (a && !tafheemPool.some((x) => x.surah === a.surah && x.ayah === a.ayah)) tafheemPool.push(a);
+          const h = j2[r];
+          if (h && !hadithPool.some((x) => x.number === h.number)) hadithPool.push(h);
         }
       }
-      tafheem.splice(7);
-      hadiths.splice(6);
-      if (tafheem.length && tafheem.every((a) => a.notes.length === 0)) await attachTopNotes(tafheem);
     }
+
+    const picked = await rerankSources(question, tafheemPool.slice(0, 16), hadithPool.slice(0, 18), 7, 6);
+    const tafheem: TafheemItem[] = picked.quran.map((a) => ({ ...a, notes: [] as TafheemNote[] }));
+    const hadiths: HadithCard[] = picked.hadith;
+    await attachTopNotes(tafheem);
+
     if (tafheemResult.failed && tafheem.length === 0) notes.push("Tafheem ul Quran could not be reached this time.");
     if (jamiResult.failed && hadiths.length === 0) notes.push("The Jami ul Kamil search could not be completed this time.");
 

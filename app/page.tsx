@@ -74,7 +74,7 @@ async function withUrduSlot<T>(fn: () => Promise<T>): Promise<T> {
 
 function TafheemCard({ a, show }: { a: TafheemItem; show: LangShow }) {
   return (
-    <article className="card">
+    <article className="card" id={`q-${a.surah}-${a.ayah}`}>
       <div className="meta">
         <span className="num">Quran {a.surah}:{a.ayah}</span>
         <div className="book">Surah {a.surahName}</div>
@@ -156,7 +156,7 @@ function Card({ h, show }: { h: HadithCard; show: LangShow }) {
   }
 
   return (
-    <article className="card">
+    <article className="card" id={`h-${h.number}`}>
       <div className="meta">
         <span className="num">Hadith {h.number}</span>
         <div className="book">{h.bookTitleEn}</div>
@@ -192,28 +192,78 @@ function Card({ h, show }: { h: HadithCard; show: LangShow }) {
 }
 
 
-function renderInline(text: string, keyBase: string) {
+// Citations in AI answers — [Quran 2:153], [Quran 29:8, 31:14],
+// [Hadith 4201], [Hadith 12, 34], even [Quran 2:153; Hadith 12] — become
+// links that jump to the cited card below the answer. A cited hadith
+// that is not on the page links to its page at jami-al-kamil.com.
+const CITE_RE = /\[((?:Quran|Qur'an|Qur’an|Hadith)[^\]]*)\]/g;
+
+function renderCitation(body: string, onPage: Set<string>, key: string) {
+  const out: React.ReactNode[] = [];
+  let kind: "q" | "h" | null = null;
+  body.split(/([,;]\s*)/).forEach((part, i) => {
+    if (/^[,;]\s*$/.test(part)) {
+      out.push(part);
+      return;
+    }
+    if (/^\s*(?:Quran|Qur'an|Qur’an)/i.test(part)) kind = "q";
+    else if (/^\s*Hadith/i.test(part)) kind = "h";
+    const ref = kind === "q" ? part.match(/(\d{1,3}):(\d{1,3})/) : kind === "h" ? part.match(/(\d{1,5})/) : null;
+    if (!ref) {
+      out.push(part);
+      return;
+    }
+    const id = kind === "q" ? `q-${ref[1]}-${ref[2]}` : `h-${ref[1]}`;
+    if (onPage.has(id)) {
+      out.push(<a key={`${key}-${i}`} href={`#${id}`} className="cite">{part}</a>);
+    } else if (kind === "h") {
+      out.push(
+        <a key={`${key}-${i}`} href={`https://jami-al-kamil.com/hadith/${ref[1]}`} target="_blank" rel="noreferrer" className="cite">{part}</a>
+      );
+    } else {
+      out.push(part);
+    }
+  });
+  return <span key={key} className="cite-group">[{out}]</span>;
+}
+
+function renderCitations(text: string, onPage: Set<string>, keyBase: string) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  CITE_RE.lastIndex = 0;
+  while ((m = CITE_RE.exec(text)) !== null) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(renderCitation(m[1], onPage, `${keyBase}-c${m.index}`));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function renderInline(text: string, keyBase: string, onPage: Set<string>) {
   const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
   return parts.map((p, i) => {
-    if (p.startsWith("**") && p.endsWith("**") && p.length > 4) return <b key={`${keyBase}-${i}`}>{p.slice(2, -2)}</b>;
-    if (p.startsWith("*") && p.endsWith("*") && p.length > 2) return <i key={`${keyBase}-${i}`}>{p.slice(1, -1)}</i>;
-    return <span key={`${keyBase}-${i}`}>{p}</span>;
+    const k = `${keyBase}-${i}`;
+    if (p.startsWith("**") && p.endsWith("**") && p.length > 4) return <b key={k}>{renderCitations(p.slice(2, -2), onPage, k)}</b>;
+    if (p.startsWith("*") && p.endsWith("*") && p.length > 2) return <i key={k}>{renderCitations(p.slice(1, -1), onPage, k)}</i>;
+    return <span key={k}>{renderCitations(p, onPage, k)}</span>;
   });
 }
 
 // AI answers arrive with light Markdown (### headings, **bold**, *italic*).
 // Render it properly instead of showing the raw symbols.
-function AnswerText({ text }: { text: string }) {
+function AnswerText({ text, onPage }: { text: string; onPage: Set<string> }) {
   return (
     <>
       {text.split("\n").map((raw, i) => {
         const line = raw.trim();
         if (!line) return null;
         const h = line.match(/^#{1,4}\s+(.*)$/);
-        if (h) return <div key={i} className="answer-title" style={{ marginTop: i ? 12 : 0 }}>{renderInline(h[1], `h${i}`)}</div>;
-        const b = line.match(/^[-\u2022]\s+(.*)$/);
-        if (b) return <div key={i} style={{ paddingInlineStart: 16 }}>\u2022 {renderInline(b[1], `b${i}`)}</div>;
-        return <div key={i}>{renderInline(line, `p${i}`)}</div>;
+        if (h) return <div key={i} className="answer-title" style={{ marginTop: i ? 12 : 0 }}>{renderInline(h[1], `h${i}`, onPage)}</div>;
+        const b = line.match(/^[-*\u2022]\s+(.*)$/);
+        if (b) return <div key={i} style={{ paddingInlineStart: 16 }}>\u2022 {renderInline(b[1], `b${i}`, onPage)}</div>;
+        return <div key={i}>{renderInline(line, `p${i}`, onPage)}</div>;
       })}
     </>
   );
@@ -275,6 +325,12 @@ export default function Home() {
   // already on screen by then).
   const [cWriting, setCWriting] = useState(false);
   const [writing, setWriting] = useState(false);
+
+  // Cards on the page that answer citations can link to.
+  const cOnPage = new Set<string>([
+    ...cTafheem.map((a) => `q-${a.surah}-${a.ayah}`),
+    ...cHadiths.map((h) => `h-${h.number}`),
+  ]);
 
   const [tfQuery, setTfQuery] = useState("");
   const [tfRef, setTfRef] = useState("");
@@ -433,6 +489,8 @@ export default function Home() {
       setWriting(false);
     }
   }
+
+  const jOnPage = new Set<string>(results.map((h) => `h-${h.number}`));
 
   const [books, setBooks] = useState<BookOpt[]>([]);
   const [bookSel, setBookSel] = useState<number>(1);
@@ -631,7 +689,7 @@ export default function Home() {
       {mode === "combined" && (cAnswer || cWriting) && (
         <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
           <div className="answer-title">Answer — from the sources below</div>
-          {cAnswer ? <AnswerText text={cAnswer} /> : <div className="writing">Reading the passages below and writing the answer…</div>}
+          {cAnswer ? <AnswerText text={cAnswer} onPage={cOnPage} /> : <div className="writing">Reading the passages below and writing the answer…</div>}
           <div className="urdu-note">AI-written summary of the listed passages only — always verify against the sources themselves.</div>
         </div>
       )}
@@ -661,7 +719,7 @@ export default function Home() {
       {(mode === "number" || mode === "topic" || mode === "ask") && (answer || writing) && (
         <div className="answer-box" dir={answerLang === "en" ? "ltr" : "rtl"} style={answerLang === "en" ? undefined : { textAlign: "right" }}>
           <div className="answer-title">Answer — from the ahadith below</div>
-          {answer ? <AnswerText text={answer} /> : <div className="writing">Reading the ahadith below and writing the answer…</div>}
+          {answer ? <AnswerText text={answer} onPage={jOnPage} /> : <div className="writing">Reading the ahadith below and writing the answer…</div>}
           <div className="urdu-note">AI-written summary of the listed ahadith only — always verify against the ahadith themselves.</div>
         </div>
       )}
