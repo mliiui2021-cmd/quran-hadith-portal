@@ -3,3 +3,5 @@ node_modules/
 .data/
 out/
 *.log
+.vercel
+.env*.local
